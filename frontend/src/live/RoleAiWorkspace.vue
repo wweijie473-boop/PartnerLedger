@@ -6,8 +6,10 @@ import { createHttpProjectRepository } from '../channel/httpProjects.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { createAiSessionStore } from './aiChatSessions.js'
 import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
+import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { streamWorkspaceChat } from './aiStreamClient.js'
 import { retailApi, readRetailCatalog } from './retailRequest.js'
+import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './ai-workspace.css'
 
@@ -17,6 +19,7 @@ const props = defineProps({
   organizationId: { type: String, required: true },
   userId: { type: String, required: true },
   organizationName: { type: String, default: '' },
+  badges: { type: Object, default: null },
 })
 const emit = defineEmits(['navigate', 'open-project', 'badges-changed'])
 
@@ -135,9 +138,19 @@ function handleGlobalKeydown(event) {
   }
 }
 
-onMounted(() => {
+const localBadges = ref({ total: 0, pages: {}, items: [] })
+const effectiveBadges = computed(() => props.badges ?? localBadges.value)
+const morningBriefing = computed(() => buildMorningBriefing(props.role, effectiveBadges.value))
+
+onMounted(async () => {
   document.addEventListener('pointerdown', handleOutsidePointer)
   document.addEventListener('keydown', handleGlobalKeydown)
+  if (!props.badges && props.request) {
+    try {
+      const res = await props.request('/api/workspace/badges')
+      if (res && Array.isArray(res.items)) localBadges.value = res
+    } catch {}
+  }
 })
 
 const {
@@ -147,12 +160,32 @@ const {
   request: props.request,
   input,
   onReady: () => nextTick(() => composerInput.value?.focus()),
-  onSend: () => dispatch(),
+  onSend: () => submitComposer(),
 })
 
+const {
+  fileInputRef, attachment, extracting, attachmentError, isDragging,
+  openFilePicker, clearAttachment, onFileChange, onDragOver, onDragLeave, onDrop, consumePrompt,
+} = useAiAttachment({
+  request: props.request,
+  role: props.role,
+  onReady: () => nextTick(() => composerInput.value?.focus()),
+})
+
+function submitComposer() {
+  if (extracting.value) return
+  if (attachment.value) {
+    const combined = consumePrompt(input.value)
+    input.value = ''
+    if (combined) dispatch(combined)
+    return
+  }
+  dispatch()
+}
+
 const vendorShortcuts = [
-  { id: 'v_knowledge', icon: 'catalog', label: '提取录入产品知识库', description: '从产品介绍自动提取模块、席位与部署方式并保存', prompt: '帮我把云序 MES 制造执行的知识库更新一下：支持生产排程、工序报工、质检追溯模块，支持云部署和私有化部署，10到800席' },
-  { id: 'v_pricing', icon: 'quote', label: '配置直购定价与分佣', description: '一键设定已发布软件的直购单价、代理分佣与年度属性', prompt: '帮我配置云序 MES 制造执行的直购规则：单价 3980 元，代理商分佣 45%，设为年度订阅' },
+  { id: 'v_knowledge', icon: 'catalog', label: '提取录入产品知识库', description: '从产品介绍自动提取模块、席位与部署方式并保存', prompt: '帮我把畅捷通好业财的知识库更新一下：支持采购、销售、库存、项目合同与财务核算模块，支持云部署和 SaaS，3到200席' },
+  { id: 'v_pricing', icon: 'quote', label: '配置直购定价与分佣', description: '一键设定已发布软件的直购单价、代理分佣与年度属性', prompt: '帮我配置畅捷通好业财的直购规则：单价 3980 元，代理商分佣 45%，设为年度订阅' },
   { id: 'v_quote', icon: 'request', label: '发送渠道底价单', description: '定位待报价的渠道询价项目并打包生成渠道底价', prompt: '帮我给当前待报价的渠道询价项目发送渠道底价' },
   { id: 'v_receipt', icon: 'order', label: '登记直购订单收款', description: '核对待收款直购订单并录入收款凭证号', prompt: '帮我登记当前待收款直购订单的厂商收款凭证' },
   { id: 'v_settle', icon: 'check', label: '登记代理佣金结算', description: '筛选待结佣订单并录入转账流水完成分账', prompt: '帮我为待结算的直购订单办理代理商佣金结算登记' },
@@ -752,7 +785,7 @@ function onEnter(event) {
   if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
   event.preventDefault()
   skillsExpanded.value = false
-  dispatch()
+  submitComposer()
 }
 
 const money = cents => formatCents(BigInt(cents ?? 0))
@@ -891,9 +924,35 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
           <h2 class="ai-empty-title">{{ isVendor ? '今天要处理哪项渠道事务？' : '今天想推进哪项采购计划？' }}</h2>
           <p class="ai-empty-sub">
             {{ isVendor
-              ? '实时盘点渠道询价、分佣结算与售后工单，一句话提取知识库并弹窗审批执行。'
-              : '用自然语言梳理企业数字化痛点并一键立项，实时核对报价方案、订单与验收。' }}
+              ? '实时盘点渠道询价、分佣结算与售后工单，支持上传规格书提取知识库并弹窗审批执行。'
+              : '用自然语言或上传需求文档梳理企业痛点并一键立项，实时核对报价方案、订单与验收。' }}
           </p>
+
+          <section v-if="morningBriefing.length" class="ai-morning-briefing" aria-label="AI 智能晨报待办建议">
+            <div class="ai-briefing-head">
+              <span class="ai-briefing-badge">
+                <UiIcon name="zap" :size="13" />
+                <span>今日优先待办建议</span>
+              </span>
+              <small>实时同步跨端台账</small>
+            </div>
+            <div class="ai-briefing-list">
+              <button
+                v-for="item in morningBriefing"
+                :key="item.id"
+                type="button"
+                class="ai-briefing-item"
+                :disabled="!!working"
+                @click="dispatch(item.prompt)"
+              >
+                <span class="ai-briefing-desc">{{ item.description }}</span>
+                <span class="ai-briefing-cta">
+                  <span>{{ item.actionLabel }}</span>
+                  <UiIcon name="forward" :size="13" />
+                </span>
+              </button>
+            </div>
+          </section>
 
           <div class="ai-starter-chips">
             <button
@@ -1041,9 +1100,20 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
 
           <form
             class="ai-composer-pod"
-            :class="{ 'is-voice-mode': recording || transcribing }"
-            @submit.prevent="dispatch()"
+            :class="{ 'is-voice-mode': recording || transcribing, 'is-drag-over': isDragging }"
+            @dragover="onDragOver"
+            @dragleave="onDragLeave"
+            @drop="onDrop"
+            @submit.prevent="submitComposer"
           >
+            <input
+              ref="fileInputRef"
+              type="file"
+              class="ai-hidden-file"
+              :accept="ACCEPTED_ATTACHMENT_TYPES"
+              aria-label="上传业务文档或图片附件"
+              @change="onFileChange"
+            />
             <template v-if="recording || transcribing">
               <div class="ai-voice-capsule" role="status" :aria-label="transcribing ? '正在转写语音' : '正在录音'">
                 <button
@@ -1095,6 +1165,19 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
 
             <template v-else>
               <p v-if="voiceError" class="ai-voice-error" role="alert">{{ voiceError }}</p>
+              <p v-if="attachmentError" class="ai-voice-error" role="alert">{{ attachmentError }}</p>
+              <div v-if="extracting" class="ai-attachment-pill is-loading" role="status">
+                <UiIcon name="loading" :size="14" class="ai-spin" />
+                <span>正在解析附件内容…</span>
+              </div>
+              <div v-else-if="attachment" class="ai-attachment-pill" role="status">
+                <UiIcon name="attach" :size="14" />
+                <strong>{{ attachment.filename }}</strong>
+                <small>已提取 {{ attachment.charCount }} 字</small>
+                <button type="button" class="ai-attachment-remove" aria-label="移除附件" @click="clearAttachment">
+                  <UiIcon name="close" :size="13" />
+                </button>
+              </div>
 
               <textarea
                 ref="composerInput"
@@ -1102,7 +1185,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
                 :aria-label="isVendor ? '给原厂运营助手发消息' : '给企业采购顾问发消息'"
                 rows="1"
                 maxlength="2000"
-                :placeholder="isVendor ? '随心输入渠道运营指令或分析问题…' : '随心输入采购需求、报价核对或验收指令…'"
+                :placeholder="isVendor ? '随心输入渠道运营指令、拖拽上传规格书…' : '随心输入采购需求、拖拽上传需求清单/截图…'"
                 @keydown.enter="onEnter"
               />
 
@@ -1117,6 +1200,16 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
                     @click="skillsExpanded = !skillsExpanded"
                   >
                     <UiIcon name="add" :size="15" />
+                  </button>
+                  <button
+                    type="button"
+                    class="ai-attach-trigger"
+                    aria-label="上传附件"
+                    title="上传文档或截图提取内容（支持 Word/Excel/TXT/图片）"
+                    :disabled="extracting || !!working"
+                    @click="openFilePicker"
+                  >
+                    <UiIcon name="attach" :size="15" />
                   </button>
                   <span class="ai-guard-badge">
                     <UiIcon name="shield-check" :size="13" />
@@ -1152,7 +1245,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
                     class="ai-send-btn"
                     aria-label="发送"
                     title="发送消息"
-                    :disabled="!input.trim() || !!working"
+                    :disabled="(!input.trim() && !attachment) || extracting || !!working"
                   >
                     <UiIcon name="send-up" :size="16" />
                   </button>

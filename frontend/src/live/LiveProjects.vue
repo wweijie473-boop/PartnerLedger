@@ -307,6 +307,7 @@ onMounted(async () => {
   if (!props.overview && !selected.value && savedList()) restoreListPosition(savedList())
   timer = setInterval(backgroundRefresh,20000)
   window.addEventListener('focus',backgroundRefresh)
+  window.addEventListener('partnerledger:workspace-event',backgroundRefresh)
   document.addEventListener('visibilitychange',backgroundRefresh)
 })
 onUnmounted(() => {
@@ -317,6 +318,7 @@ onUnmounted(() => {
   actionRequest?.abort()
   window.removeEventListener('popstate', syncProjectFromHistory)
   window.removeEventListener('focus',backgroundRefresh)
+  window.removeEventListener('partnerledger:workspace-event',backgroundRefresh)
   document.removeEventListener('visibilitychange',backgroundRefresh)
 })
 </script>

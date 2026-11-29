@@ -5,15 +5,17 @@ import { currentSession, saveSession, sessionFromCredentials } from './auth-sess
 import WorkspaceShell from './WorkspaceShell.vue'
 import WorkspaceShortcuts from './WorkspaceShortcuts.vue'
 import DealerPage from './DealerPage.vue'
-import { workspacePages, workspaceShortcuts } from './workspaceNavigation.js'
+import { effectiveMemberRole, memberRoleLabels, workspacePages, workspaceShortcuts } from './workspaceNavigation.js'
 import ProductCatalog from './live/ProductCatalog.vue'
 import AiWorkspace from './live/AiWorkspace.vue'
 import RoleAiWorkspace from './live/RoleAiWorkspace.vue'
 import LiveProjects from './live/LiveProjects.vue'
 import LiveVisits from './live/LiveVisits.vue'
 import LiveOpportunities from './live/LiveOpportunities.vue'
+import TeamMembersPanel from './live/TeamMembersPanel.vue'
+import { useWorkspaceEvents } from './live/useWorkspaceEvents.js'
 import { entrances, organizationKinds, organizationRole } from './live/entrances.js'
-import { UiButton, UiCard, UiField, UiIcon, UiState } from './ui/index.js'
+import { UiBadge, UiButton, UiCard, UiField, UiIcon, UiState } from './ui/index.js'
 
 const props = defineProps({
   role: { type: String, default: '', validator: (value) => value === '' || Object.hasOwn(entrances, value) },
@@ -52,11 +54,15 @@ const isCustomer = computed(() => organization.value?.kind === 'CUSTOMER')
 const kindLabel = computed(() => portal.value?.label || '')
 const RetailDesk = defineAsyncComponent(() => import('./live/RetailDesk.vue'))
 const DealerOperations = defineAsyncComponent(() => import('./live/DealerOperations.vue'))
-const navigation = computed(() => workspacePages(entry.value, { directView: entryParams.get('view') }))
+const memberRole = computed(() => effectiveMemberRole(user.value?.member_role))
+const memberRoleText = computed(() => memberRoleLabels[memberRole.value] || memberRoleLabels.OWNER)
+const navigation = computed(() => workspacePages(entry.value, { directView: entryParams.get('view'), memberRole: memberRole.value }))
 const currentPage = computed(() => navigation.value.find(page => page.id === view.value))
 const shortcuts = computed(() => workspaceShortcuts(navigation.value, entry.value))
 
 const badgeState = ref({ total: 0, pages: {}, items: [] })
+const liveToast = ref(null)
+let liveToastTimer = null
 const linkedOrgs = ref([])
 const bindCode = ref(entryParams.get('bind') || '')
 const bindPreview = ref(null)
@@ -232,12 +238,51 @@ async function confirmBindInvite() {
   }
 }
 
+function dismissLiveToast() {
+  liveToast.value = null
+  if (liveToastTimer) {
+    clearTimeout(liveToastTimer)
+    liveToastTimer = null
+  }
+}
+
+function handleWorkspaceEvent(ev) {
+  loadBadges()
+  window.dispatchEvent(new CustomEvent('partnerledger:workspace-event', { detail: ev }))
+  if (ev?.cross_org && ev?.summary) {
+    liveToast.value = ev
+    if (liveToastTimer) clearTimeout(liveToastTimer)
+    liveToastTimer = setTimeout(() => {
+      liveToast.value = null
+      liveToastTimer = null
+    }, 8000)
+  }
+}
+
+function jumpToLiveEvent() {
+  const ev = liveToast.value
+  dismissLiveToast()
+  if (!ev) return
+  if (ev.project_id) {
+    openProject(ev.project_id)
+  } else {
+    navigationRevision.value += 1
+  }
+}
+
+useWorkspaceEvents({
+  session,
+  user,
+  onEvent: handleWorkspaceEvent,
+})
+
 onMounted(() => {
   loadIdentity()
   window.addEventListener('popstate', restoreWorkspaceView)
   window.addEventListener('focus', loadBadges)
 })
 onUnmounted(() => {
+  dismissLiveToast()
   window.removeEventListener('popstate', restoreWorkspaceView)
   window.removeEventListener('focus', loadBadges)
 })
@@ -418,6 +463,18 @@ function openOpportunity(id = '', projectId = '') {
 
   <WorkspaceShell v-else :role="entry" :nav="navigation" :view="view" :organization="organization.name"
     :account-label="user.username" environment="正式工作台" :badges="badgeState.pages" @navigate="navigate" @account="navigate('account')">
+    <div v-if="liveToast" class="live-sse-toast" role="status" aria-live="polite">
+      <span class="live-sse-dot" aria-hidden="true" />
+      <div class="live-sse-body">
+        <strong>实时协同动态</strong>
+        <span>{{ liveToast.summary }}</span>
+      </div>
+      <UiButton v-if="liveToast.project_id" compact variant="primary" @click="jumpToLiveEvent">打开项目</UiButton>
+      <UiButton v-else compact variant="secondary" @click="jumpToLiveEvent">立即刷新</UiButton>
+      <button type="button" class="live-sse-close" aria-label="关闭通知" @click="dismissLiveToast">
+        <UiIcon name="close" :size="14" />
+      </button>
+    </div>
     <RetailDesk v-if="currentPage?.source === 'retail'" :key="navigationRevision + ':' + view" :mode="view" :title="currentPage.label" :role="entry" :request="authenticated" :identity="user.id" @navigate="navigate" />
     <DealerOperations v-else-if="currentPage?.source === 'dealer-operations'" :key="navigationRevision + ':' + view"
       :view="view" :title="currentPage.label" :role="entry" :identity="user.id" :request="authenticated" @navigate="navigate" />
@@ -454,12 +511,12 @@ function openOpportunity(id = '', projectId = '') {
     <LiveOpportunities v-else-if="view === 'opportunities' && isDealer" :key="navigationRevision" :request="authenticated" :scope="organization.id + ':' + user.id" :project-id="captureProject" :capture="!!captureProject" @project="openProject" />
     <ProductCatalog v-else-if="view === 'catalog' && entry !== 'customer'" :request="authenticated" :is-manufacturer="isManufacturer" />
     <AiWorkspace v-else-if="view === 'requirement' && isDealer" :key="navigationRevision" :request="authenticated"
-      :initial-project="aiProject" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name"
+      :initial-project="aiProject" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name" :badges="badgeState"
       @open-project="id => openProject(id)" @open-projects="navigate('projects')"
       @open-opportunity="(id, projectId) => openOpportunity(id, projectId)"
       @navigate="(target, params) => navigate(target, params)" />
     <RoleAiWorkspace v-else-if="view === 'ai-assistant' && (isManufacturer || isCustomer)" :key="navigationRevision"
-      :role="entry" :request="authenticated" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name"
+      :role="entry" :request="authenticated" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name" :badges="badgeState"
       @open-project="id => openProject(id)" @navigate="(target, params) => navigate(target, params)" @badges-changed="loadBadges" />
     <template v-else>
       <header class="page-heading"><h1>账号与组织</h1></header>
@@ -471,16 +528,19 @@ function openOpportunity(id = '', projectId = '') {
         <dl class="live-account-facts">
           <div><dt>用户名</dt><dd>{{ user.username }}</dd></div>
           <div><dt>账号类型</dt><dd>{{ kindLabel }}</dd></div>
+          <div><dt>岗位权限</dt><dd><UiBadge :tone="memberRole === 'OWNER' ? 'success' : memberRole === 'CONSULTANT' ? 'info' : 'warning'">{{ memberRoleText }}</UiBadge></dd></div>
           <div><dt>所属组织</dt><dd>{{ organization.name }}</dd></div>
           <div><dt>组织编号</dt><dd>{{ organization.id }}</dd></div>
         </dl>
         <p v-if="logoutError" class="form-error live-feedback" role="alert">{{ logoutError }}</p>
       </section>
 
+      <TeamMembersPanel :request="authenticated" :current-user="user" :role="entry" />
+
       <section v-if="isCustomer || isDealer" class="workspace-section live-account" aria-labelledby="linked-orgs-heading" style="margin-top: 20px;">
         <header class="workspace-section-heading">
           <h2 id="linked-orgs-heading">{{ isCustomer ? '已绑定的合作代理商' : '已建立代理关联的企业客户' }}</h2>
-          <UiButton v-if="isDealer" compact variant="text" @click="navigate('customers')">前往客户档案生成绑定码</UiButton>
+          <UiButton v-if="isDealer && memberRole !== 'ENGINEER'" compact variant="text" @click="navigate('customers')">前往客户档案生成绑定码</UiButton>
         </header>
         <ul v-if="linkedOrgs.length" class="live-linked-list">
           <li v-for="org in linkedOrgs" :key="org.id">
@@ -608,4 +668,48 @@ function openOpportunity(id = '', projectId = '') {
   background: var(--ui-accent-bg);
 }
 .live-bind-preview p { margin: 0; }
+.live-sse-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid #93c5fd;
+  border-radius: var(--ui-radius-md);
+  background: linear-gradient(90deg, #eff6ff 0%, #f8fbff 100%);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+.live-sse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16);
+}
+.live-sse-body {
+  display: flex;
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13.5px;
+  color: #1e3a8a;
+}
+.live-sse-close {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-ink-muted);
+  cursor: pointer;
+}
+.live-sse-close:hover {
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--ui-ink);
+}
 </style>

@@ -258,3 +258,138 @@ test('Codex 声波录音胶囊支持实时波形展示、左键取消与蓝键�
   await page.getByRole('button', { name: '完成录音并直接发送' }).click()
   await expect(page.getByText('海川精密机械制造有限公司')).toBeVisible()
 })
+
+test('支持智能晨报待办、附件上传解析、销售顾问 RBAC 权限屏蔽及品牌抬头对客报价单预览打印', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    sessionStorage.setItem('partnerledger-api-session', JSON.stringify({
+      token: 'consultant-session-token-12345678901234567890123',
+      expiresAt: Date.now() + 3600_000,
+    }))
+  })
+
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const { pathname } = new URL(req.url())
+    const reply = (data, status = 200) => route.fulfill({ status, json: { code: status, message: 'success', data } })
+
+    if (pathname === '/api/user/profile') {
+      return reply({ id: '264', username: 'tjzf_sales', member_role: 'CONSULTANT', organization: dealerOrg })
+    }
+    if (pathname === '/api/org/current') return reply(dealerOrg)
+    if (pathname === '/api/org/members') {
+      return reply({
+        items: [
+          { id: '254', username: 'tjzf', member_role: 'OWNER' },
+          { id: '264', username: 'tjzf_sales', member_role: 'CONSULTANT' },
+          { id: '265', username: 'tjzf_impl', member_role: 'ENGINEER' },
+        ],
+      })
+    }
+    if (pathname === '/api/workspace/badges') {
+      return reply({
+        total: 1,
+        pages: { projects: 1 },
+        items: [{ view: 'projects', label: '客户项目', count: 1, description: '1 个客户协作项目待跟进办理' }],
+      })
+    }
+    if (pathname === '/api/ai/extract-attachment') {
+      return reply({
+        filename: '滨海智造采购需求.txt',
+        kind: 'document',
+        text: '天津滨海智造精密工业有限公司，员工 160 人，需要畅捷通好业财云部署与项目核算，40 席。',
+      })
+    }
+    if (pathname === '/api/channel/v1/projects' || pathname === '/api/channel/v1/projects/workspace') {
+      const item = {
+        id: '301',
+        title: '天津滨海智造好业财升级项目',
+        customerName: '天津滨海智造精密工业有限公司',
+        resellerName: '天津助飞企业咨询管理有限公司',
+        manufacturerName: '畅捷通',
+        productName: '畅捷通好业财',
+        stage: 'customer_review',
+        stageLabel: '待客户确认报价',
+        isTodo: false,
+        nextStep: '等待企业客户确认对客报价',
+        actions: [],
+        revision: 3,
+        salesQuotes: [{
+          id: 'SQ-301-V1',
+          version: 1,
+          status: 'active',
+          validUntil: '2026-12-31',
+          deliveryDays: 15,
+          total: '48000.00',
+          note: '含天津助飞本地化账套初始化与现场关键用户培训。',
+          lines: [{ label: '畅捷通好业财标准版（40席年度授权+实施交付）', quantity: 1, unitPrice: '48000.00' }],
+        }],
+        timeline: [],
+      }
+      if (pathname.endsWith('/workspace')) {
+        return reply({ items: [item], counts: { all: 1, mine: 0, partners: 1 }, stages: [], next_cursor: null })
+      }
+      return reply({ items: [item], next_cursor: null })
+    }
+    if (pathname === '/api/channel/v1/projects/301') {
+      return reply({
+        id: '301',
+        title: '天津滨海智造好业财升级项目',
+        customerName: '天津滨海智造精密工业有限公司',
+        resellerName: '天津助飞企业咨询管理有限公司',
+        manufacturerName: '畅捷通',
+        product: '35',
+        productName: '畅捷通好业财',
+        requirement: '支持项目合同核算、采购库存协同与多维度阿米巴经营报表。',
+        stage: 'customer_review',
+        stageLabel: '待客户确认报价',
+        isTodo: false,
+        nextStep: '等待企业客户确认对客报价',
+        actions: [],
+        revision: 3,
+        salesQuotes: [{
+          id: 'SQ-301-V1',
+          version: 1,
+          status: 'active',
+          validUntil: '2026-12-31',
+          deliveryDays: 15,
+          total: '48000.00',
+          note: '含天津助飞本地化账套初始化与现场关键用户培训。',
+          lines: [{ label: '畅捷通好业财标准版（40席年度授权+实施交付）', quantity: 1, unitPrice: '48000.00' }],
+        }],
+        timeline: [],
+      })
+    }
+    return reply({ items: [], next_cursor: null })
+  })
+
+  await page.goto('/login/dealer?view=requirement')
+  await expect(page.getByText('今日优先待办建议')).toBeVisible()
+  await expect(page.getByText('1 个客户协作项目待跟进办理')).toBeVisible()
+
+  await page.locator('input.ai-hidden-file').setInputFiles({
+    name: '滨海智造采购需求.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('天津滨海智造需求说明'),
+  })
+  await expect(page.locator('.ai-attachment-pill')).toContainText('滨海智造采购需求.txt')
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled()
+
+  // Verify CONSULTANT RBAC hides finance menus in directory
+  await page.getByRole('button', { name: '全部功能' }).click()
+  const directory = page.getByRole('navigation', { name: '全部工作台功能' })
+  await expect(directory.getByRole('button', { name: '客户档案', exact: true })).toBeVisible()
+  await expect(directory.getByRole('button', { name: '资金总览', exact: true })).toHaveCount(0)
+  await expect(directory.getByRole('button', { name: '佣金结算', exact: true })).toHaveCount(0)
+
+  // Open project #301 and verify branded printable quote dialog
+  await page.goto('/login/dealer?view=projects&project=301')
+  await expect(page.getByRole('heading', { name: '天津滨海智造好业财升级项目' })).toBeVisible()
+  await expect(page.getByText('厂商渠道报价')).toHaveCount(0)
+  await page.getByRole('button', { name: '打印 / 导出报价单' }).click()
+  const printSheet = page.getByRole('article', { name: '软件采购与实施方案报价单' })
+  await expect(printSheet).toBeVisible()
+  await expect(printSheet).toContainText('天津助飞企业咨询管理有限公司')
+  await expect(printSheet).toContainText('人民币肆万捌仟元整')
+  await expect(printSheet.locator('img[src="/brand/zhufei-logo.png"]')).toBeVisible()
+})

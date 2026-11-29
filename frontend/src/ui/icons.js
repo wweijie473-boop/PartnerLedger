@@ -1,8 +1,8 @@
 import {
   Activity, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Box, BriefcaseBusiness, Building2, Check, ChevronDown,
   ChevronRight, CircleAlert, ClipboardList, Clock3, Copy, FileText, Folder, Gauge, Info, Layers3, LoaderCircle, LogOut,
-  MessageSquare, Mic, Moon, PackageCheck, PanelLeft, PanelLeftClose, Pause, Play, Plus, Search, ShieldAlert,
-  ShieldCheck, Square, SquarePen, Store, Sun, Trash2, Truck, Workflow, Menu, X,
+  MessageSquare, Mic, Moon, PackageCheck, PanelLeft, PanelLeftClose, Paperclip, Pause, Play, Plus, Printer, Search, ShieldAlert,
+  ShieldCheck, Square, SquarePen, Store, Sun, Trash2, Truck, Users, Workflow, Menu, X, Zap,
 } from 'lucide-vue-next'
 import UiAiIcon from './UiAiIcon.vue'
 
@@ -16,6 +16,7 @@ export const icons = Object.freeze({
   folder: Folder, 'new-chat': SquarePen, chat: MessageSquare, copy: Copy,
   'sidebar-open': PanelLeft, 'sidebar-close': PanelLeftClose, trash: Trash2,
   moon: Moon, sun: Sun, 'shield-check': ShieldCheck,
+  attach: Paperclip, print: Printer, team: Users, zap: Zap,
   menu: Menu, close: X, pause: Pause, play: Play, mic: Mic, stop: Square,
   'open-detail': ArrowUpRight, 'chevron-right': ChevronRight, 'chevron-down': ChevronDown,
   'sign-out': LogOut, check: Check, time: Clock3, info: Info, error: CircleAlert, permission: ShieldAlert, loading: LoaderCircle,

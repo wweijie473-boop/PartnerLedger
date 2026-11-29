@@ -32,7 +32,7 @@ func bootstrapTestWorkspaces(ctx context.Context, sqlDB *sql.DB, args []string) 
 	}
 	dealer := account{role: "dealer", kind: data.Reseller, organization: "天津助飞企业咨询管理有限公司"}
 	vendor := account{role: "vendor", kind: data.Manufacturer, organization: "畅捷通"}
-	customer := account{role: "customer", kind: data.Customer, organization: "测试企业客户"}
+	customer := account{role: "customer", kind: data.Customer, organization: "天津滨海智造精密工业有限公司"}
 	accounts := []*account{&dealer, &vendor, &customer}
 
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

@@ -49,11 +49,49 @@ const pages = [
 
 const forRole = (value, role) => typeof value === 'string' ? value : value[role]
 
-export function workspacePages(role, { directView = '' } = {}) {
+export const memberRoleLabels = Object.freeze({
+  OWNER: '总经理 / 商务主管',
+  CONSULTANT: '销售顾问',
+  ENGINEER: '实施工程师',
+})
+
+const dealerOwnerOnlyPages = new Set([
+  'business-overview',
+  'commission',
+  'finance',
+  'funds-overview',
+  'funds-transactions',
+  'funds-invoices',
+  'funds-claims',
+  'application-queue',
+])
+
+const dealerEngineerAllowedPages = new Set([
+  'overview',
+  'projects',
+  'tickets',
+  'catalog',
+  'support',
+  'service-tickets',
+  'academy',
+  'platform',
+  'account',
+])
+
+export function effectiveMemberRole(memberRole) {
+  return memberRole === 'CONSULTANT' || memberRole === 'ENGINEER' ? memberRole : 'OWNER'
+}
+
+export function workspacePages(role, { directView = '', memberRole = 'OWNER' } = {}) {
   if (!['customer', 'dealer', 'vendor'].includes(role)) return []
+  const normRole = effectiveMemberRole(memberRole)
   return pages.filter(page => {
     if (page.roles && !page.roles.includes(role)) return false
     if (page.direct && page.id !== directView) return false
+    if (role === 'dealer') {
+      if (normRole === 'CONSULTANT' && dealerOwnerOnlyPages.has(page.id)) return false
+      if (normRole === 'ENGINEER' && !dealerEngineerAllowedPages.has(page.id)) return false
+    }
     return true
   }).map(page => ({
     ...page,

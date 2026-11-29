@@ -4,6 +4,10 @@ const (
 	Manufacturer = "MANUFACTURER"
 	Reseller     = "RESELLER"
 	Customer     = "CUSTOMER"
+
+	RoleOwner      = "OWNER"
+	RoleConsultant = "CONSULTANT"
+	RoleEngineer   = "ENGINEER"
 )
 
 type Organization struct {
@@ -17,7 +21,17 @@ type User struct {
 	OrganizationID uint64       `json:"-"`
 	Organization   Organization `json:"organization"`
 	Username       string       `json:"username"`
+	MemberRole     string       `json:"member_role" gorm:"default:OWNER"`
 	PasswordHash   []byte       `json:"-"`
+}
+
+func (u User) EffectiveRole() string {
+	switch u.MemberRole {
+	case RoleConsultant, RoleEngineer:
+		return u.MemberRole
+	default:
+		return RoleOwner
+	}
 }
 
 type Product struct {

@@ -135,6 +135,9 @@ func (s server) createServiceTicket(c *gin.Context) {
 		}
 		row = prior
 	}
+	if err == nil {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{row.ManufacturerID, row.ResellerID}, actor.OrganizationID, "ticket", "收到新的售后服务工单")
+	}
 	retailRespond(c, gin.H{"id": strconv.FormatUint(row.ID, 10)}, err)
 }
 
@@ -173,12 +176,14 @@ func (s server) actServiceTicket(c *gin.Context) {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}
+	var ticketParties [2]uint64
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var row channelServiceTicket
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where(retailScope(actor)+" = ?", actor.OrganizationID).Take(&row, id).Error; err != nil {
 			return err
 		}
+		ticketParties = [2]uint64{row.ManufacturerID, row.ResellerID}
 		revision := input.Revision + 1
 		if row.Revision >= revision {
 			var prior channelTicketAction
@@ -201,5 +206,8 @@ func (s server) actServiceTicket(c *gin.Context) {
 		}
 		return tx.Model(&row).Updates(map[string]any{"status": next, "revision": revision}).Error
 	})
+	if err == nil && ticketParties[0] != 0 {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{ticketParties[0], ticketParties[1]}, actor.OrganizationID, "ticket", "渠道售后工单处理状态已更新")
+	}
 	retailRespond(c, nil, err)
 }

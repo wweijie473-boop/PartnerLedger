@@ -131,11 +131,15 @@ func (s server) operationsPartners(c *gin.Context) {
 }
 
 func (s server) listFinanceRequests(c *gin.Context) {
+	actor := principal(c)
+	if !canAccessResellerFinance(actor) {
+		respond(c, http.StatusForbidden, "forbidden", nil)
+		return
+	}
 	after, ok := operationsCursor(c)
 	if !ok {
 		return
 	}
-	actor := principal(c)
 	items := make([]channelFinanceRequest, 0)
 	err := s.db.WithContext(c.Request.Context()).Where(retailScope(actor)+" = ? AND id > ?", actor.OrganizationID, after).
 		Order("id").Limit(operationsPageSize + 1).Find(&items).Error
@@ -156,6 +160,10 @@ func financeStatus(kind string) (start, end string) {
 
 func (s server) createFinanceRequest(c *gin.Context) {
 	if !operationsRole(c, data.Reseller) {
+		return
+	}
+	if !canAccessResellerFinance(principal(c)) {
+		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var input struct {
@@ -240,6 +248,9 @@ func (s server) createFinanceRequest(c *gin.Context) {
 		respond(c, http.StatusConflict, "insufficient_service_allowance", nil)
 		return
 	}
+	if err == nil {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{row.ManufacturerID, row.ResellerID}, actor.OrganizationID, "finance", "收到新的渠道财务或发票申请")
+	}
 	retailRespond(c, nil, err)
 }
 
@@ -315,6 +326,9 @@ func (s server) setServiceAllowance(c *gin.Context) {
 		respond(c, http.StatusConflict, "insufficient_service_allowance", nil)
 		return
 	}
+	if err == nil {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{actor.OrganizationID, reseller}, actor.OrganizationID, "finance", "合作代理商服务费额度已更新")
+	}
 	retailRespond(c, nil, err)
 }
 
@@ -340,12 +354,14 @@ func (s server) completeFinanceRequest(c *gin.Context) {
 		return
 	}
 	actor := principal(c)
+	var targetReseller uint64
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var row channelFinanceRequest
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("manufacturer_id = ? AND kind = ?", actor.OrganizationID, kind).Take(&row, id).Error; err != nil {
 			return err
 		}
+		targetReseller = row.ResellerID
 		if row.Status == end && row.ResultReference == input.Reference {
 			return nil
 		}
@@ -355,5 +371,8 @@ func (s server) completeFinanceRequest(c *gin.Context) {
 		return tx.Model(&row).Updates(map[string]any{"status": end, "result_reference": input.Reference,
 			"handled_by": actor.ID, "handled_at": time.Now().UTC()}).Error
 	})
+	if err == nil && targetReseller != 0 {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{actor.OrganizationID, targetReseller}, actor.OrganizationID, "finance", "软件厂商已完成财务单据办理登记")
+	}
 	retailRespond(c, nil, err)
 }

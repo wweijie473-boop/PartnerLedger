@@ -117,7 +117,7 @@ export function extractLocalSlots(text) {
   const valid = text.match(/有效期?\s*(\d{1,3})\s*天/)
   if (valid) slots.valid_days = parseNumber(valid[1], 1, 365)
 
-  const qty = text.match(/(?:下单|订购|买|购买)\s*(\d{1,4})\s*(?:套|份|个|席|年)|(\d{1,4})\s*(?:套|份)(?:直购|云财务|软件|产品)/)
+  const qty = text.match(/(?:下单|订购|买|购买)\s*(\d{1,4})\s*(?:套|份|个|席|年)|(\d{1,4})\s*(?:套|份)(?:直购|好会计|好生意|好业财|T\+Cloud|云财务|软件|产品)/i)
   if (qty) slots.quantity = parseNumber(qty[1] || qty[2], 1, 10000)
 
   const colonBody = text.match(/[：:]\s*(.{4,400})$/)?.[1]?.trim()
@@ -147,7 +147,7 @@ export function routeLocalWorkspace(text) {
   if (/催.{0,6}(?:佣金|结算)|(?:佣金|分佣).{0,6}催/.test(clean)) {
     return { intent: 'remind_commission', use_project_requirement: true, slots }
   }
-  if (/代客.{0,6}(?:直购|下单)|直购.{0,6}下单|(?:下单|订购|购买).{0,8}云财务/.test(clean)) {
+  if (/代客.{0,6}(?:直购|下单)|直购.{0,6}下单|(?:下单|订购|购买).{0,8}(?:好会计|好生意|好业财|T\+Cloud|云财务)/i.test(clean)) {
     return { intent: 'assisted_order', use_project_requirement: true, slots }
   }
   if (/记.{0,4}拜访|拜访.{0,6}(?:记录|客户)|回访.{0,8}另外|(?:另外|额外|还需).{0,16}(?:接口|对接|MES|WMS|OA|CRM|插件)/i.test(clean) &&

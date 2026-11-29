@@ -203,6 +203,7 @@ func (s server) bindChannelLink(c *gin.Context) {
 		respond(c, http.StatusServiceUnavailable, "dependencies_unavailable", nil)
 		return
 	}
+	s.publishWorkspaceEvent(ctx, []uint64{actor.OrganizationID, reseller.ID}, actor.OrganizationID, "link", "企业客户与代理商已建立正式协作绑定")
 	respond(c, http.StatusOK, "success", gin.H{
 		"linked":   true,
 		"reseller": reseller,
@@ -237,8 +238,9 @@ func (s server) workspaceBadges(c *gin.Context) {
 
 	todoProjects := 0
 	if list, err := s.channel.List(ctx, actor, 0, 100); err == nil {
-		for _, item := range list.Items {
-			if item.IsTodo {
+		for i := range list.Items {
+			redactProjectView(actor, &list.Items[i])
+			if list.Items[i].IsTodo {
 				todoProjects++
 			}
 		}
@@ -286,8 +288,12 @@ func (s server) workspaceBadges(c *gin.Context) {
 			_ = s.db.WithContext(ctx).Table("pl_channel_service_tickets").
 				Where("reseller_id = ? AND status = 'resolved'", actor.OrganizationID).Count(&resolvedTickets).Error
 
-			addAlert("commission", "佣金结算", int(pendingComm), fmt.Sprintf("%d 笔已收款订单佣金待厂商结算", pendingComm))
-			addAlert("renewals", "续费跟进", int(dueRenewals), fmt.Sprintf("%d 笔年度授权将在 30 天内到期", dueRenewals))
+			if canAccessResellerFinance(actor) {
+				addAlert("commission", "佣金结算", int(pendingComm), fmt.Sprintf("%d 笔已收款订单佣金待厂商结算", pendingComm))
+			}
+			if actor.EffectiveRole() != data.RoleEngineer {
+				addAlert("renewals", "续费跟进", int(dueRenewals), fmt.Sprintf("%d 笔年度授权将在 30 天内到期", dueRenewals))
+			}
 			addAlert("service-tickets", "服务工单", int(resolvedTickets), fmt.Sprintf("%d 张工单厂商已回复待确认关闭", resolvedTickets))
 		}
 	}

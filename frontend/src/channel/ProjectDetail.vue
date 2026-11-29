@@ -1,7 +1,8 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { UiBadge, UiButton, UiCard } from '../ui/index.js'
 import { actionLabels, projectHandlerLabel } from './domain.js'
+import PrintableDocumentDialog from './PrintableDocumentDialog.vue'
 import QuoteBook from './QuoteBook.vue'
 import UiProjectProgress from '../ui/UiProjectProgress.vue'
 import { statusTone } from '../ui/statusTone.js'
@@ -9,6 +10,16 @@ const props = defineProps({ project: { type: Object, required: true }, role: Str
 defineEmits(['action', 'back', 'capture', 'opportunity'])
 const clock = date => new Date(date).toLocaleString('zh-CN', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 const stageOwner = computed(() => projectHandlerLabel(props.project, props.role))
+const printState = ref({ open: false, mode: 'quote', quote: null })
+const canExportAcceptance = computed(() =>
+  props.role !== 'vendor' && Boolean(props.project?.order && (props.project.implementationNote || ['acceptance', 'rectification', 'completed'].includes(props.project.stage))),
+)
+function openQuotePrint(quote) {
+  printState.value = { open: true, mode: 'quote', quote }
+}
+function openAcceptancePrint() {
+  printState.value = { open: true, mode: 'acceptance', quote: null }
+}
 </script>
 <template>
   <div class="project-detail-toolbar">
@@ -52,7 +63,7 @@ const stageOwner = computed(() => projectHandlerLabel(props.project, props.role)
       <slot name="related" />
       <UiCard v-if="live && project.inquiry?.gapNote" title="厂商能力缺口"><p>{{ project.inquiry.gapNote }}</p></UiCard>
       <QuoteBook v-if="project.channelQuotes && (!live || project.channelQuotes.length)" title="厂商渠道报价" subtitle="厂商与代理商之间的采购条件" :quotes="project.channelQuotes" />
-      <QuoteBook v-if="project.salesQuotes && (!live || project.salesQuotes.length)" title="对客销售报价" subtitle="代理商向客户提供的软件授权与实施方案" :quotes="project.salesQuotes" />
+      <QuoteBook v-if="project.salesQuotes && (!live || project.salesQuotes.length)" title="对客销售报价" subtitle="代理商向客户提供的软件授权与实施方案" :quotes="project.salesQuotes" :printable="role !== 'vendor'" @export="openQuotePrint" />
       <UiCard v-if="project.order" title="订单与履约">
         <dl class="ch-facts"><dt>订单编号</dt><dd>{{ project.order.id }}</dd>
           <template v-if="project.order.channelQuoteId"><dt>渠道报价版本</dt><dd>{{ project.order.channelQuoteId }}</dd></template>
@@ -60,6 +71,9 @@ const stageOwner = computed(() => projectHandlerLabel(props.project, props.role)
           <dt>供货记录</dt><dd>{{ project.supplyNote || '待厂商交接' }}</dd>
           <template v-if="role !== 'vendor'"><dt>实施记录</dt><dd>{{ project.implementationNote || '待代理商实施' }}</dd></template>
         </dl>
+        <div v-if="canExportAcceptance" style="margin-top: 12px;">
+          <UiButton compact variant="secondary" icon="print" @click="openAcceptancePrint">打印 / 导出实施验收单</UiButton>
+        </div>
       </UiCard>
     </div>
     <UiCard title="项目时间线">
@@ -67,6 +81,7 @@ const stageOwner = computed(() => projectHandlerLabel(props.project, props.role)
       <p v-else class="muted">暂无可见的协作记录。</p>
     </UiCard>
   </div>
+  <PrintableDocumentDialog :open="printState.open" :mode="printState.mode" :project="project" :quote="printState.quote" @close="printState.open = false" />
 </template>
 
 <style scoped>

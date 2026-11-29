@@ -297,6 +297,10 @@ func (s server) listRetailOrders(c *gin.Context) {
 	db := s.db.WithContext(c.Request.Context())
 	scope := retailScope(actor)
 	commissionView := c.Query("view") == "commission" && actor.Organization.Kind != data.Customer
+	if commissionView && !canAccessResellerFinance(actor) {
+		respond(c, http.StatusForbidden, "forbidden", nil)
+		return
+	}
 	before, err := strconv.ParseUint(c.DefaultQuery("before", "0"), 10, 64)
 	if err != nil {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
@@ -357,7 +361,7 @@ func (s server) listRetailOrders(c *gin.Context) {
 	for i := range items {
 		item := &items[i]
 		item.TotalCents = item.UnitCents * uint64(item.Quantity)
-		if actor.Organization.Kind != data.Customer {
+		if actor.Organization.Kind != data.Customer && !isResellerRestricted(actor) {
 			item.Commission = &retailCommission{
 				RateBPS: item.CommissionBPS, Cents: (item.TotalCents*uint64(item.CommissionBPS) + 5000) / 10000,
 				SettledAt: item.SettledAt, RemindedAt: item.RemindedAt, ReminderCount: item.ReminderCount,
@@ -420,7 +424,7 @@ func (s server) createRetailOrder(c *gin.Context) {
 	}
 	assisted := actor.Organization.Kind == data.Reseller
 	direct := actor.Organization.Kind == data.Customer
-	if !assisted && !direct {
+	if (!assisted && !direct) || (assisted && actor.EffectiveRole() == data.RoleEngineer) {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
 	}
@@ -491,6 +495,9 @@ func (s server) createRetailOrder(c *gin.Context) {
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		err = lookup(db)
 	}
+	if err == nil {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{row.ManufacturerID, row.ResellerID, row.CustomerID}, actor.OrganizationID, "retail_order", "新增一笔厂商软件直购订单")
+	}
 	retailRespond(c, gin.H{"id": strconv.FormatUint(row.ID, 10)}, err)
 }
 
@@ -510,7 +517,7 @@ func (s server) advanceRetailOrder(c *gin.Context) {
 	action := c.Param("action")
 	kind := actor.Organization.Kind
 	allowed := (kind == data.Customer && (action == "confirm" || action == "decline")) ||
-		(kind == data.Reseller && action == "remind") || (kind == data.Manufacturer && (action == "receipt" || action == "settle"))
+		(kind == data.Reseller && action == "remind" && canAccessResellerFinance(actor)) || (kind == data.Manufacturer && (action == "receipt" || action == "settle"))
 	if !allowed {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
@@ -521,11 +528,13 @@ func (s server) advanceRetailOrder(c *gin.Context) {
 	}
 	db := s.db.WithContext(c.Request.Context())
 	now := time.Now().UTC()
+	var updatedOrder RetailOrder
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var row RetailOrder
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(retailScope(actor)+" = ?", actor.OrganizationID).First(&row, id).Error; err != nil {
 			return err
 		}
+		updatedOrder = row
 		changes := map[string]any{}
 		switch action {
 		case "confirm", "decline":
@@ -575,5 +584,8 @@ func (s server) advanceRetailOrder(c *gin.Context) {
 		}
 		return tx.Model(&row).Updates(changes).Error
 	})
+	if err == nil && updatedOrder.ID != 0 {
+		s.publishWorkspaceEvent(c.Request.Context(), []uint64{updatedOrder.ManufacturerID, updatedOrder.ResellerID, updatedOrder.CustomerID}, actor.OrganizationID, "retail_order", "直购订单收款或结算状态已更新")
+	}
 	retailRespond(c, nil, err)
 }

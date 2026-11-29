@@ -32,10 +32,11 @@ type server struct {
 	parser  RequirementParser
 	channel channel.Service
 	tables  tables.Service
+	events  *eventHub
 }
 
 func New(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser RequirementParser) http.Handler {
-	s := server{db: db, sql: sqlDB, cache: cache, auth: auth.New(db, cache), parser: parser, channel: channel.New(db), tables: tables.New(sqlDB)}
+	s := server{db: db, sql: sqlDB, cache: cache, auth: auth.New(db, cache), parser: parser, channel: channel.New(db), tables: tables.New(sqlDB), events: newEventHub()}
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.NoRoute(func(c *gin.Context) { respond(c, http.StatusNotFound, "not_found", nil) })
@@ -52,7 +53,11 @@ func New(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser RequirementPars
 	secured.POST("/auth/logout", s.logout)
 	secured.GET("/user/profile", func(c *gin.Context) { respond(c, http.StatusOK, "success", principal(c)) })
 	secured.GET("/org/current", func(c *gin.Context) { respond(c, http.StatusOK, "success", principal(c).Organization) })
+	secured.GET("/org/members", s.listOrgMembers)
+	secured.POST("/org/members", s.createOrgMember)
+	secured.PUT("/org/members/:id/role", s.updateOrgMemberRole)
 	secured.GET("/workspace/badges", s.workspaceBadges)
+	secured.GET("/workspace/events", s.streamWorkspaceEvents)
 	secured.GET("/search/v1/records", s.searchSiteRecords)
 	secured.GET("/products", s.listProducts)
 	secured.GET("/products/:id", s.getProduct)
@@ -61,6 +66,7 @@ func New(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser RequirementPars
 	secured.GET("/products/:id/knowledge", s.getKnowledge)
 	secured.PUT("/products/:id/knowledge", s.requireManufacturer, s.putKnowledge)
 	secured.POST("/ai/parse-requirement", s.parseRequirement)
+	secured.POST("/ai/extract-attachment", s.extractAttachment)
 	secured.POST("/ai/workspace/route", s.routeWorkspace)
 	secured.POST("/ai/workspace/chat", s.chatWorkspace)
 	secured.POST("/ai/workspace/stream", s.streamWorkspace)

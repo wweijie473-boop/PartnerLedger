@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { UiBadge, UiButton, UiIcon } from '../ui/index.js'
 import AiApprovalDialog from './AiApprovalDialog.vue'
 import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
+import { buildMorningBriefing } from './aiMorningBriefing.js'
+import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
 import { skillShortcuts, useAiConversation, workspaceSkills } from './useAiConversation.js'
 import { useVoiceInput } from './useVoiceInput.js'
 
@@ -12,6 +14,7 @@ const props = defineProps({
   userId: String,
   organizationName: { type: String, default: '' },
   initialProject: { type: String, default: '' },
+  badges: { type: Object, default: null },
 })
 const emit = defineEmits(['open-project', 'open-projects', 'open-opportunity', 'navigate'])
 
@@ -46,8 +49,32 @@ const {
   request: props.request,
   input,
   onReady: () => nextTick(() => composerInput.value?.focus()),
-  onSend: () => dispatch(),
+  onSend: () => submitComposer(),
 })
+
+const {
+  fileInputRef, attachment, extracting, attachmentError, isDragging,
+  openFilePicker, clearAttachment, onFileChange, onDragOver, onDragLeave, onDrop, consumePrompt,
+} = useAiAttachment({
+  request: props.request,
+  role: 'dealer',
+  onReady: () => nextTick(() => composerInput.value?.focus()),
+})
+
+const localBadges = ref({ total: 0, pages: {}, items: [] })
+const effectiveBadges = computed(() => props.badges ?? localBadges.value)
+const morningBriefing = computed(() => buildMorningBriefing('dealer', effectiveBadges.value, projects.value))
+
+function submitComposer() {
+  if (extracting.value) return
+  if (attachment.value) {
+    const combined = consumePrompt(input.value)
+    input.value = ''
+    if (combined) dispatch(combined)
+    return
+  }
+  dispatch()
+}
 
 const fitLabels = {
   matched: ['符合已知条件', 'success'],
@@ -174,9 +201,15 @@ function handleGlobalKeydown(event) {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   document.addEventListener('pointerdown', handleOutsidePointer)
   document.addEventListener('keydown', handleGlobalKeydown)
+  if (!props.badges && props.request) {
+    try {
+      const res = await props.request('/api/workspace/badges')
+      if (res && Array.isArray(res.items)) localBadges.value = res
+    } catch {}
+  }
 })
 
 onUnmounted(() => {
@@ -188,7 +221,7 @@ function onEnter(event) {
   if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
   event.preventDefault()
   skillsExpanded.value = false
-  dispatch()
+  submitComposer()
 }
 </script>
 
@@ -356,7 +389,33 @@ function onEnter(event) {
             </svg>
           </div>
           <h2 class="ai-empty-title">今天想推进哪项业务？</h2>
-          <p class="ai-empty-sub">自由提问分析客户与经营台账，或直接下达指令自动打包审批执行。</p>
+          <p class="ai-empty-sub">自由提问分析客户与经营台账，支持拖拽上传需求文档/图片，一键打包审批执行。</p>
+
+          <section v-if="morningBriefing.length" class="ai-morning-briefing" aria-label="AI 智能晨报待办建议">
+            <div class="ai-briefing-head">
+              <span class="ai-briefing-badge">
+                <UiIcon name="zap" :size="13" />
+                <span>今日优先待办建议</span>
+              </span>
+              <small>实时同步跨端台账</small>
+            </div>
+            <div class="ai-briefing-list">
+              <button
+                v-for="item in morningBriefing"
+                :key="item.id"
+                type="button"
+                class="ai-briefing-item"
+                :disabled="loadingProjects || !!working || !!pendingWrite"
+                @click="dispatch(item.prompt)"
+              >
+                <span class="ai-briefing-desc">{{ item.description }}</span>
+                <span class="ai-briefing-cta">
+                  <span>{{ item.actionLabel }}</span>
+                  <UiIcon name="forward" :size="13" />
+                </span>
+              </button>
+            </div>
+          </section>
 
           <div class="ai-starter-chips">
             <button
@@ -694,9 +753,20 @@ function onEnter(event) {
 
           <form
             class="ai-composer-pod"
-            :class="{ 'is-voice-mode': recording || transcribing }"
-            @submit.prevent="dispatch()"
+            :class="{ 'is-voice-mode': recording || transcribing, 'is-drag-over': isDragging }"
+            @dragover="onDragOver"
+            @dragleave="onDragLeave"
+            @drop="onDrop"
+            @submit.prevent="submitComposer"
           >
+            <input
+              ref="fileInputRef"
+              type="file"
+              class="ai-hidden-file"
+              :accept="ACCEPTED_ATTACHMENT_TYPES"
+              aria-label="上传需求文档或图片附件"
+              @change="onFileChange"
+            />
             <template v-if="recording || transcribing">
               <div class="ai-voice-capsule" role="status" :aria-label="transcribing ? '正在转写语音' : '正在录音'">
                 <button
@@ -748,6 +818,19 @@ function onEnter(event) {
 
             <template v-else>
               <p v-if="voiceError" class="ai-voice-error" role="alert">{{ voiceError }}</p>
+              <p v-if="attachmentError" class="ai-voice-error" role="alert">{{ attachmentError }}</p>
+              <div v-if="extracting" class="ai-attachment-pill is-loading" role="status">
+                <UiIcon name="loading" :size="14" class="ai-spin" />
+                <span>正在解析附件内容…</span>
+              </div>
+              <div v-else-if="attachment" class="ai-attachment-pill" role="status">
+                <UiIcon name="attach" :size="14" />
+                <strong>{{ attachment.filename }}</strong>
+                <small>已提取 {{ attachment.charCount }} 字</small>
+                <button type="button" class="ai-attachment-remove" aria-label="移除附件" @click="clearAttachment">
+                  <UiIcon name="close" :size="13" />
+                </button>
+              </div>
               <div v-if="pendingWrite && !working" class="ai-recovery-banner" role="status">
                 <span>上次工作流结果待确认。{{ recoveryError }}</span>
                 <UiButton compact :disabled="!!working" @click="recoverWrite">用原请求确认结果</UiButton>
@@ -759,7 +842,7 @@ function onEnter(event) {
                 aria-label="给渠道业务助手发消息"
                 rows="1"
                 maxlength="2000"
-                placeholder="随心输入业务指令、客户分析问题，或点击右侧语音输入…"
+                placeholder="随心输入业务指令、拖拽上传需求文档/截图，或点击右侧语音输入…"
                 :disabled="!!pendingWrite"
                 @keydown.enter="onEnter"
               />
@@ -775,6 +858,16 @@ function onEnter(event) {
                     @click="skillsExpanded = !skillsExpanded"
                   >
                     <UiIcon name="add" :size="15" />
+                  </button>
+                  <button
+                    type="button"
+                    class="ai-attach-trigger"
+                    aria-label="上传附件"
+                    title="上传文档或截图提取需求（支持 Word/Excel/TXT/图片）"
+                    :disabled="extracting || !!working || !!pendingWrite"
+                    @click="openFilePicker"
+                  >
+                    <UiIcon name="attach" :size="15" />
                   </button>
                   <span class="ai-guard-badge">
                     <UiIcon name="shield-check" :size="13" />
@@ -810,7 +903,7 @@ function onEnter(event) {
                     class="ai-send-btn"
                     aria-label="发送"
                     title="发送消息"
-                    :disabled="!input.trim() || !!working || loadingProjects || !!pendingWrite"
+                    :disabled="(!input.trim() && !attachment) || extracting || !!working || loadingProjects || !!pendingWrite"
                   >
                     <UiIcon name="send-up" :size="16" />
                   </button>

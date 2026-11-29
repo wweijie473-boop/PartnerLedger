@@ -94,7 +94,12 @@ func annualExpiry(paid time.Time) string {
 var chinaTime = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 func (s server) dealerOverview(c *gin.Context) {
-	dealer := principal(c).OrganizationID
+	actor := principal(c)
+	if !canAccessResellerFinance(actor) {
+		respond(c, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	dealer := actor.OrganizationID
 	today := time.Now().In(chinaTime).Format(time.DateOnly)
 	var totals operationsTotals
 	err := s.db.WithContext(c.Request.Context()).Raw(`
