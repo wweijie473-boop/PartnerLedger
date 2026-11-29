@@ -5,6 +5,7 @@ import { UiBadge, UiButton, UiField, UiIcon } from '../ui/index.js'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { createAiSessionStore } from './aiChatSessions.js'
+import AiBrandMark from './AiBrandMark.vue'
 import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
 import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { streamWorkspaceChat } from './aiStreamClient.js'
@@ -804,7 +805,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
     <aside class="ai-sidebar" aria-label="AI 会话列表">
       <div class="ai-sidebar-top">
         <div class="ai-brand">
-          <span class="ai-brand-dot" aria-hidden="true" />
+          <AiBrandMark :size="20" compact />
           <strong>渠智链 AI</strong>
           <small>{{ isVendor ? '软件厂商' : '企业客户' }}</small>
         </div>
@@ -899,8 +900,8 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
           <button
             type="button"
             class="ai-topbar-icon-btn"
-            :title="theme === 'dark' ? '切换为极简浅色' : '切换为 Codex 深色'"
-            :aria-label="theme === 'dark' ? '切换为极简浅色' : '切换为 Codex 深色'"
+            :title="theme === 'dark' ? '切换为极简浅色' : '切换为沉浸深色'"
+            :aria-label="theme === 'dark' ? '切换为极简浅色' : '切换为沉浸深色'"
             @click="toggleTheme"
           >
             <UiIcon :name="theme === 'dark' ? 'sun' : 'moon'" :size="15" />
@@ -910,16 +911,8 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
 
       <div ref="log" class="ai-log" :class="{ 'is-empty': !turns.length }" role="log" aria-label="AI 对话记录" @scroll="onLogScroll">
         <div v-if="!turns.length" class="ai-empty-hero">
-          <div class="ai-codex-emblem" aria-hidden="true">
-            <svg viewBox="0 0 48 48" width="46" height="46" fill="none">
-              <path
-                d="M24 6c3.2 0 5.9 1.7 7.3 4.3 2.9-.5 5.9.8 7.4 3.4 1.5 2.6 1.1 5.8-.8 8 1.9 2.2 2.3 5.4.8 8-1.5 2.6-4.5 3.9-7.4 3.4-1.4 2.6-4.1 4.3-7.3 4.3s-5.9-1.7-7.3-4.3c-2.9.5-5.9-.8-7.4-3.4-1.5-2.6-1.1-5.8.8-8-1.9-2.2-2.3-5.4-.8-8 1.5-2.6 4.5-3.9 7.4-3.4C18.1 7.7 20.8 6 24 6Z"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linejoin="round"
-              />
-              <path d="M18.5 20.5L22.5 24l-4 3.5M24.5 27.5h5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+          <div class="ai-hero-emblem" aria-hidden="true">
+            <AiBrandMark :size="62" />
           </div>
           <h2 class="ai-empty-title">{{ isVendor ? '今天要处理哪项渠道事务？' : '今天想推进哪项采购计划？' }}</h2>
           <p class="ai-empty-sub">
@@ -985,7 +978,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
             </template>
             <template v-else>
               <div class="ai-assistant-row">
-                <div class="ai-assistant-badge" aria-hidden="true"><UiIcon name="ai" :size="15" /></div>
+                <div class="ai-assistant-badge" aria-hidden="true"><AiBrandMark :size="18" compact /></div>
                 <div class="ai-turn-content">
                   <div class="ai-prose" :class="{ 'is-streaming': turn.streaming }" v-html="formatBubbleHtml(turn.text)" />
 
@@ -1045,7 +1038,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
           </div>
 
           <div v-if="working && !turns.some(t => t.streaming)" class="ai-assistant-row ai-thinking-row" role="status">
-            <div class="ai-assistant-badge is-pulsing" aria-hidden="true"><UiIcon name="ai" :size="15" /></div>
+            <div class="ai-assistant-badge is-pulsing" aria-hidden="true"><AiBrandMark :size="18" compact /></div>
             <div class="ai-thinking-label">
               <span class="ai-shimmer-text">{{ working }}…</span>
             </div>
