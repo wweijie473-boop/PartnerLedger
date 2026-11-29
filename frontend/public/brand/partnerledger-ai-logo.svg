@@ -1,40 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 4 56 56" width="64" height="64" fill="none">
   <defs>
-    <linearGradient id="pl-ai-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#EFF6FF" />
-      <stop offset="100%" stop-color="#DBEAFE" stop-opacity="0.65" />
-    </linearGradient>
-    <linearGradient id="pl-ai-border" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.32" />
-      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.18" />
-    </linearGradient>
-    <linearGradient id="pl-ai-link-1" x1="20" y1="12" x2="48" y2="24" gradientUnits="userSpaceOnUse">
+    <linearGradient id="pl-hollow-1" x1="10" y1="12" x2="54" y2="26" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#1347D4" />
       <stop offset="100%" stop-color="#2563EB" />
     </linearGradient>
-    <linearGradient id="pl-ai-link-2" x1="48" y1="24" x2="28" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1D4ED8" />
+    <linearGradient id="pl-hollow-2" x1="52" y1="20" x2="26" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB" />
       <stop offset="100%" stop-color="#3B82F6" />
     </linearGradient>
-    <linearGradient id="pl-ai-link-3" x1="26" y1="50" x2="14" y2="20" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563EB" />
+    <linearGradient id="pl-hollow-3" x1="28" y1="56" x2="10" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" />
       <stop offset="100%" stop-color="#0EA5E9" />
     </linearGradient>
-    <linearGradient id="pl-ai-core" x1="24" y1="23" x2="40" y2="41" gradientUnits="userSpaceOnUse">
+    <linearGradient id="pl-hollow-star" x1="22" y1="22" x2="42" y2="42" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#0EA5E9" />
-      <stop offset="55%" stop-color="#2563EB" />
       <stop offset="100%" stop-color="#1D4ED8" />
     </linearGradient>
+    <clipPath id="pl-under-zone">
+      <rect x="0" y="0" width="28" height="64" />
+    </clipPath>
+    <mask id="pl-weave-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect x="0" y="0" width="64" height="64" fill="#ffffff" />
+      <g clip-path="url(#pl-under-zone)">
+        <path
+          d="M 10.72 22.74 A 23.2 23.2 0 0 1 53.28 22.74 A 4.2 4.2 0 0 1 45.57 26.09 A 14.8 14.8 0 0 0 18.43 26.09 A 4.2 4.2 0 0 1 10.72 22.74 Z"
+          transform="rotate(240 32 32)"
+          stroke="#000000"
+          stroke-width="5.6"
+          stroke-linejoin="round"
+        />
+      </g>
+    </mask>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#pl-ai-bg)" stroke="url(#pl-ai-border)" stroke-width="1.25" />
-  <g stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M 23.8 23.6 L 21.9 17.3 Q 21.2 14.8 24.4 14.3 L 36.0 12.7 Q 39.2 12.2 41.2 14.7 L 47.2 22.0" stroke="url(#pl-ai-link-1)" />
-    <path d="M 23.8 23.6 L 21.9 17.3 Q 21.2 14.8 24.4 14.3 L 36.0 12.7 Q 39.2 12.2 41.2 14.7 L 47.2 22.0" stroke="url(#pl-ai-link-2)" transform="rotate(120 32 32)" />
-    <path d="M 23.8 23.6 L 21.9 17.3 Q 21.2 14.8 24.4 14.3 L 36.0 12.7 Q 39.2 12.2 41.2 14.7 L 47.2 22.0" stroke="url(#pl-ai-link-3)" transform="rotate(240 32 32)" />
+
+  <g stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+    <g mask="url(#pl-weave-mask)">
+      <path
+        d="M 10.72 22.74 A 23.2 23.2 0 0 1 53.28 22.74 A 4.2 4.2 0 0 1 45.57 26.09 A 14.8 14.8 0 0 0 18.43 26.09 A 4.2 4.2 0 0 1 10.72 22.74 Z"
+        stroke="url(#pl-hollow-1)"
+      />
+    </g>
+    <g transform="rotate(120 32 32)">
+      <g mask="url(#pl-weave-mask)">
+        <path
+          d="M 10.72 22.74 A 23.2 23.2 0 0 1 53.28 22.74 A 4.2 4.2 0 0 1 45.57 26.09 A 14.8 14.8 0 0 0 18.43 26.09 A 4.2 4.2 0 0 1 10.72 22.74 Z"
+          stroke="url(#pl-hollow-2)"
+        />
+      </g>
+    </g>
+    <g transform="rotate(240 32 32)">
+      <g mask="url(#pl-weave-mask)">
+        <path
+          d="M 10.72 22.74 A 23.2 23.2 0 0 1 53.28 22.74 A 4.2 4.2 0 0 1 45.57 26.09 A 14.8 14.8 0 0 0 18.43 26.09 A 4.2 4.2 0 0 1 10.72 22.74 Z"
+          stroke="url(#pl-hollow-3)"
+        />
+      </g>
+    </g>
   </g>
+
   <path
-    d="M 32 22.6 C 32.68 27.85 36.15 31.32 41.4 32 C 36.15 32.68 32.68 36.15 32 41.4 C 31.32 36.15 27.85 32.68 22.6 32 C 27.85 31.32 31.32 27.85 32 22.6 Z"
-    fill="url(#pl-ai-core)"
+    d="M 32 21.6 C 32.8 27.4 36.6 31.2 42.4 32 C 36.6 32.8 32.8 36.6 32 42.4 C 31.2 36.6 27.4 32.8 21.6 32 C 27.4 31.2 31.2 27.4 32 21.6 Z"
+    stroke="url(#pl-hollow-star)"
+    stroke-width="2.1"
+    stroke-linejoin="round"
   />
-  <circle cx="32" cy="32" r="1.75" fill="#FFFFFF" fill-opacity="0.92" />
 </svg>

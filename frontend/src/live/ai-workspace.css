@@ -502,10 +502,9 @@ main.workspace-content:has(.ai-codex-shell) :is(.live-links, .demo-footer) {
 .ai-hero-emblem {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
+  width: 62px;
+  height: 62px;
   margin-bottom: 2px;
-  filter: drop-shadow(0 8px 18px rgba(37, 99, 235, 0.14));
 }
 
 .pl-ai-brand-mark {
@@ -610,9 +609,9 @@ main.workspace-content:has(.ai-codex-shell) :is(.live-links, .demo-footer) {
   width: 26px;
   height: 26px;
   margin-top: 2px;
-  border: 1px solid var(--cx-border);
+  border: 0;
   border-radius: 8px;
-  background: var(--cx-card-bg);
+  background: transparent;
   color: var(--cx-accent);
 }
 
