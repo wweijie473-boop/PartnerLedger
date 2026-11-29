@@ -912,7 +912,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
       <div ref="log" class="ai-log" :class="{ 'is-empty': !turns.length }" role="log" aria-label="AI 对话记录" @scroll="onLogScroll">
         <div v-if="!turns.length" class="ai-empty-hero">
           <div class="ai-hero-emblem" aria-hidden="true">
-            <AiBrandMark :size="62" />
+            <AiBrandMark :size="48" />
           </div>
           <h2 class="ai-empty-title">{{ isVendor ? '今天要处理哪项渠道事务？' : '今天想推进哪项采购计划？' }}</h2>
           <p class="ai-empty-sub">
