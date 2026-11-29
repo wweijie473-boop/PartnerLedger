@@ -1,7 +1,4 @@
-import { aiDemoProject, matchDemoProducts, parseDemoRequirement } from '../channel/aiInquiryDemo.js'
-import { roles } from '../channel/domain.js'
 import { categoryLabels, suggestOpportunity, systemLabels } from '../channel/opportunities.js'
-import { inquirySummary } from './aiInquiry.js'
 import { splitVisit } from './visitDrafts.js'
 
 export const canInquire = project => Boolean(project?.actions?.includes('submitInquiry'))
@@ -68,24 +65,20 @@ function defaultProjectTitle(customerName, requirement) {
 
 export async function queryProductMatches(ctx, requirement) {
   if (!hasAnyRequirement(requirement)) return []
-  return ctx.demo
-    ? matchDemoProducts(await ctx.repo.listProducts(), requirement)
-    : (await ctx.post('/api/ai/match-products', requirement)).items
+  return (await ctx.post('/api/ai/match-products', requirement)).items
 }
 
 export async function prepareInquirySkill(ctx, { intent, source, project, manual = false }) {
   const extracted = manual
     ? {}
-    : ctx.demo
-      ? parseDemoRequirement(source)
-      : await ctx.post('/api/ai/parse-requirement', { text: source }, 32000)
+    : await ctx.post('/api/ai/parse-requirement', { text: source }, 32000)
 
   const fields = editableRequirement(extracted)
   const normalized = normalizeRequirement(fields)
   const matches = hasAnyRequirement(normalized) ? await queryProductMatches(ctx, normalized) : []
 
   let customers = []
-  if (!ctx.demo && intent !== 'match_products') {
+  if (intent !== 'match_products') {
     try {
       customers = (await ctx.get('/api/channel/v1/organization-links'))?.items ?? []
     } catch {
@@ -94,15 +87,14 @@ export async function prepareInquirySkill(ctx, { intent, source, project, manual
   }
 
   const targetProject = canInquire(project) ? project : null
-
-  const canAutoCreate = intent !== 'match_products' && (ctx.demo || customers.length > 0)
+  const canAutoCreate = intent !== 'match_products' && customers.length > 0
   const projectId = targetProject
     ? targetProject.id
-    : (!ctx.demo && ctx.inquiryProjects.value.length === 1
+    : (ctx.inquiryProjects.value.length === 1
         ? ctx.inquiryProjects.value[0].id
         : (canAutoCreate ? '__create__' : ''))
   const customerId = customers[0]?.id ?? ''
-  const customerName = ctx.demo ? roles.customer.company : (customers.find(c => c.id === customerId)?.name ?? '')
+  const customerName = customers.find(c => c.id === customerId)?.name ?? ''
   const selectedProductId = pickBestCandidate(matches)
 
   return {
@@ -115,7 +107,7 @@ export async function prepareInquirySkill(ctx, { intent, source, project, manual
     canAutoCreate,
     customers,
     customerId,
-    newProjectTitle: ctx.demo ? aiDemoProject.title : defaultProjectTitle(customerName, normalized),
+    newProjectTitle: defaultProjectTitle(customerName, normalized),
     fields,
     questions: extracted.follow_up_questions ?? [],
     matches,
@@ -285,20 +277,8 @@ export async function prepareAcceptanceSkill(ctx, { route, project }) {
   }
 }
 
-function matchDemoPartners(criteria, partners = []) {
-  if (!criteria.category || criteria.category === 'other') return []
-  return partners.filter(partner => {
-    if (partner.category !== criteria.category) return false
-    return ['source', 'target'].every(key => !criteria[key] || !partner[key] || criteria[key] === partner[key])
-  })
-}
-
 export async function queryVisitPartners(ctx, criteria) {
   try {
-    if (ctx.demo) {
-      const desk = await ctx.repo.opportunityDesk()
-      return matchDemoPartners(criteria, desk.partners)
-    }
     const res = await ctx.post('/api/channel/v1/opportunities/preview', criteria)
     return res?.matches ?? []
   } catch {

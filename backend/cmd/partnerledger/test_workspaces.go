@@ -30,8 +30,8 @@ func bootstrapTestWorkspaces(ctx context.Context, sqlDB *sql.DB, args []string) 
 		role, kind, organization string
 		id                       uint64
 	}
-	dealer := account{role: "dealer", kind: data.Reseller, organization: "测试代理商"}
-	vendor := account{role: "vendor", kind: data.Manufacturer, organization: "测试软件厂商"}
+	dealer := account{role: "dealer", kind: data.Reseller, organization: "天津助飞企业咨询管理有限公司"}
+	vendor := account{role: "vendor", kind: data.Manufacturer, organization: "畅捷通"}
 	customer := account{role: "customer", kind: data.Customer, organization: "测试企业客户"}
 	accounts := []*account{&dealer, &vendor, &customer}
 

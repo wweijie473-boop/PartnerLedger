@@ -2,9 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import PortalHeader from './PortalHeader.vue'
 import WorkspaceAccount from './WorkspaceAccount.vue'
-import { useSessionAccount } from './useSessionAccount.js'
 import { groupWorkspacePages } from './workspaceNavigation.js'
-import { UiButton, UiIcon } from './ui/index.js'
+import { UiIcon } from './ui/index.js'
 import { vPageFade } from './ui/pageFade.js'
 import './workspace.css'
 
@@ -16,7 +15,6 @@ const props = defineProps({
   accountLabel: { type: String, required: true },
   environment: { type: String, required: true },
   role: { type: String, default: '' },
-  demo: Boolean,
   badges: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['navigate', 'account'])
@@ -31,8 +29,7 @@ const groupBadge = group => {
   }, 0)
   return sum > 0 ? (sum > 99 ? '99+' : String(sum)) : ''
 }
-const { account, signedIn } = props.demo ? useSessionAccount() : { account: null, signedIn: false }
-const dealerLogo = computed(() => props.demo && props.role === 'dealer' ? '/brand/zhufei-logo.png' : '')
+const dealerLogo = computed(() => props.role === 'dealer' && props.organization.includes('助飞') ? '/brand/zhufei-logo.png' : '')
 const groups = computed(() => groupWorkspacePages(props.nav, props.role))
 const currentPage = computed(() => props.nav.find(page => page.id === props.view))
 const currentGroup = computed(() => groups.value.find(group => group.id === (currentPage.value?.group || props.view)))
@@ -87,8 +84,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
 <template>
   <div class="workspace-shell">
     <a href="#workspace-content" class="skip-link">跳转到主要内容</a>
-    <PortalHeader :account="account" :signed-in="signedIn" :workspace-role="demo ? '' : role">
-      <template v-if="!demo || !signedIn" #account>
+    <PortalHeader :workspace-role="role">
+      <template #account>
         <WorkspaceAccount :label="accountLabel" :organization="organization" :logo="dealerLogo" @click="emit('account')" />
       </template>
       <template #secondary>
@@ -145,9 +142,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
           </select>
         </label>
       </nav>
-      <div v-if="$slots.actions || (demo && signedIn)" class="workspace-actions workspace-context">
+      <div v-if="$slots.actions" class="workspace-actions workspace-context">
         <slot name="actions" />
-        <UiButton v-if="demo && signedIn" variant="text" compact @click="emit('account')">切换演示身份</UiButton>
       </div>
       <div v-page-fade="view + ':' + detailKey" class="workspace-view"><slot /></div>
     </main>

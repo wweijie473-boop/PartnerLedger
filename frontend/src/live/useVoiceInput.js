@@ -97,7 +97,7 @@ export function appendTranscript(existing, addition) {
   return base.trimEnd() + (needsSpace ? ' ' : '') + cleanAdd
 }
 
-export function useVoiceInput({ demo, request, input, onReady, onSend }) {
+export function useVoiceInput({ request, input, onReady, onSend }) {
   const recording = ref(false)
   const transcribing = ref(false)
   const autoSending = ref(false)
@@ -265,146 +265,10 @@ export function useVoiceInput({ demo, request, input, onReady, onSend }) {
     startTimer(() => finish({ cancel: false, sendAfter: false }))
   }
 
-  async function startBrowserSpeechRecognition() {
-    const SpeechRec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition
-    if (!SpeechRec) {
-      voiceError.value = '本地演示模式依赖浏览器原生语音识别，请使用 Edge/Chrome 或登录正式工作台使用云端语音转写。'
-      return
-    }
-
-    let micStream = null
-    let micCtx = null
-    let micAnalyser = null
-    let micBuf = null
-    if (globalThis.navigator?.mediaDevices?.getUserMedia) {
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: true })
-        const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext
-        micCtx = new AudioCtx()
-        const src = micCtx.createMediaStreamSource(micStream)
-        micAnalyser = micCtx.createAnalyser()
-        micAnalyser.fftSize = 256
-        micBuf = new Float32Array(micAnalyser.fftSize)
-        src.connect(micAnalyser)
-      } catch {}
-    }
-
-    const stopMicMeter = () => {
-      clearWaveTicker()
-      if (micStream) {
-        for (const t of micStream.getTracks()) t.stop()
-        micStream = null
-      }
-      if (micCtx) {
-        micCtx.close().catch(() => {})
-        micCtx = null
-      }
-      micAnalyser = null
-    }
-
-    const recognition = new SpeechRec()
-    recognition.lang = 'zh-CN'
-    recognition.continuous = true
-    recognition.interimResults = true
-    const initialBase = input.value
-    let confirmed = ''
-    let speechEnergyBoost = 0
-
-    recognition.onresult = event => {
-      let interim = ''
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0]?.transcript || ''
-        if (event.results[i].isFinal) confirmed += transcript
-        else interim += transcript
-      }
-      speechEnergyBoost = 0.65
-      input.value = appendTranscript(initialBase, confirmed + interim)
-    }
-
-    recognition.onerror = event => {
-      const code = event?.error
-      if (code === 'aborted') return
-      const messages = {
-        'not-allowed': '未获得麦克风权限，请在浏览器地址栏允许访问麦克风。',
-        'service-not-allowed': '当前浏览器禁止原生语音服务，请登录正式工作台使用大模型语音转写。',
-        'audio-capture': '未检测到可用麦克风设备。',
-        'no-speech': '未检测到清晰语音，请重试。',
-        network: '浏览器内置语音服务连接受限，请登录正式工作台使用大模型语音转写。',
-      }
-      voiceError.value = messages[code] || '语音识别中断，请重试或直接输入文字。'
-      recording.value = false
-      clearTimer()
-      stopMicMeter()
-      resetWaveform()
-      activeCleanup = null
-    }
-
-    recognition.onend = () => {
-      if (recording.value) {
-        recording.value = false
-        clearTimer()
-        stopMicMeter()
-        resetWaveform()
-        activeCleanup = null
-        onReady?.()
-      }
-    }
-
-    try {
-      resetWaveform()
-      recognition.start()
-      recording.value = true
-      clearWaveTicker()
-      waveInterval = setInterval(() => {
-        if (!recording.value) return
-        if (micAnalyser && micBuf) {
-          micAnalyser.getFloatTimeDomainData(micBuf)
-          pushWaveSample(computeVoiceBarLevel(micBuf))
-        } else {
-          const v = speechEnergyBoost > 0.05 ? Math.min(1, speechEnergyBoost * (0.55 + Math.random() * 0.6)) : 0
-          speechEnergyBoost *= 0.8
-          pushWaveSample(v)
-        }
-      }, 55)
-
-      const finish = async ({ cancel = false, sendAfter = false } = {}) => {
-        recording.value = false
-        clearTimer()
-        stopMicMeter()
-        resetWaveform()
-        activeCleanup = null
-        try {
-          if (cancel) {
-            recognition.abort()
-            input.value = initialBase
-          } else {
-            recognition.stop()
-          }
-        } catch {}
-        if (!cancel) {
-          if (sendAfter && input.value.trim() && onSend) {
-            await onSend()
-          } else {
-            onReady?.()
-          }
-        }
-      }
-      activeCleanup = finish
-      startTimer(() => finish({ cancel: false, sendAfter: false }))
-    } catch {
-      stopMicMeter()
-      voiceError.value = '无法启动语音识别，请重试。'
-    }
-  }
-
   async function startVoice() {
     if (recording.value || transcribing.value) return
     voiceError.value = ''
-    if (demo) {
-      await startBrowserSpeechRecognition()
-    } else {
-      await startBackendAudioRecording()
-    }
+    await startBackendAudioRecording()
   }
 
   async function finishVoice() {

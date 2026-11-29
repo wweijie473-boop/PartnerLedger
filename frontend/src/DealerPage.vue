@@ -3,7 +3,6 @@ import { computed, ref, watchEffect } from 'vue'
 import { createHttpProjectRepository } from './channel/httpProjects.js'
 import ProjectList from './channel/ProjectList.vue'
 import { formatCents, lineCents, quoteCents } from './channel/quoteMoney.js'
-import { retailDemoEnabled } from './live/retailDemo.js'
 import { UiButton, UiState } from './ui/index.js'
 
 const props = defineProps({ view: String, title: String, projects: Array, request: Function, organization: String, account: String })
@@ -59,7 +58,6 @@ const endpoints = [
   <section v-if="queues.includes(view)" class="dealer-panel">
     <p v-if="view === 'finance'">按订单锁定的报价版本核对渠道采购额与对客销售额，实际收付款以财务凭证为准。</p>
     <p v-if="view === 'tickets'">按项目当前阶段列出需要本方处理的事项，打开项目即可办理。</p>
-    <p v-if="view === 'support' && !request && retailDemoEnabled"><UiButton @click="emit('navigate', 'service-tickets')">打开服务工单</UiButton></p>
     <label class="dealer-search">查找项目 <input v-model="search" placeholder="项目名称、客户或编号" type="search"></label>
     <UiState v-if="loading" state="loading" title="正在读取本组织的项目" />
     <UiState v-else-if="error" state="error" title="读取失败" :description="error"><UiButton @click="retry++">重试</UiButton></UiState>
@@ -77,7 +75,6 @@ const endpoints = [
     </div>
     <UiState v-else :title="search ? '没有匹配的项目' : '当前没有相关项目'" />
   </section>
-  <section v-else-if="view === 'staff'" class="dealer-panel"><h2>{{ organization }}</h2><p>{{ account }}</p><UiButton @click="emit('account')">查看身份</UiButton></section>
   <section v-else-if="view === 'academy'" class="dealer-panel"><details v-for="[title, body, target, label] in lessons" :key="title"><summary>{{ title }}</summary><p>{{ body }}</p><UiButton @click="emit('navigate',target)">{{ label }}</UiButton></details></section>
   <section v-else-if="view === 'platform'" class="dealer-panel"><h2>渠智链接口</h2><p>调用以下只读接口需要本平台的登录凭证，返回范围由当前组织和角色决定。</p><details v-for="[title, path, purpose] in endpoints" :key="path"><summary>{{ title }}</summary><code>{{ path }}</code><p>{{ purpose }}</p></details></section>
   <section v-else-if="view === 'tools'" class="dealer-panel"><h2>授权金额试算</h2><div class="dealer-inputs"><label>授权单价（元）<input v-model="price" inputmode="decimal" placeholder="0.00"></label><label>数量<input v-model.number="quantity" type="number" min="1" step="1"></label></div><p>预计总额　<strong>{{ estimate }}</strong></p><a href="/tables">打开表格工作台 →</a></section>

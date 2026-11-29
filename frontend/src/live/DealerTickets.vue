@@ -3,9 +3,9 @@ import { computed, ref } from 'vue'
 import { UiBadge, UiButton, UiCard, UiIcon, UiState } from '../ui/index.js'
 import { pendingRetailRequest } from './retailRequest.js'
 
-const props = defineProps({ state: Object, role: String, identity: String, busy: Boolean, submit: Function, demo: Boolean })
+const props = defineProps({ state: Object, role: String, identity: String, busy: Boolean, submit: Function })
 const vendor = props.role === 'vendor'
-const linkedTicket = ref(props.demo ? '' : new URLSearchParams(location.search).get('ticket'))
+const linkedTicket = ref(new URLSearchParams(location.search).get('ticket'))
 const newTicket = ref(null)
 const response = ref(null)
 const status = ref('')
@@ -22,10 +22,9 @@ function create() {
 }
 
 async function submitTicket() {
-  const { manufacturer_id, ...demoBody } = newTicket.value
-  const { order_id, ...fields } = demoBody
-  const body = props.demo ? demoBody : { ...fields, ...(order_id ? { order_id } : { manufacturer_id }) }
-  const key = (props.demo ? 'partnerledger-demo-ticket:' : 'partnerledger-live-ticket:') + props.identity
+  const { manufacturer_id, order_id, ...fields } = newTicket.value
+  const body = { ...fields, ...(order_id ? { order_id } : { manufacturer_id }) }
+  const key = 'partnerledger-live-ticket:' + props.identity
   const id = pendingRetailRequest(key, body)
   if (await props.submit('tickets', { ...body, request_id: id }, '工单已提交，等待厂商处理。')) {
     sessionStorage.removeItem(key)
@@ -36,7 +35,7 @@ async function submitTicket() {
 
 async function sendReply() {
   const item = response.value
-  const body = props.demo ? { reply: item.reply } : { reply: item.reply, revision: item.revision }
+  const body = { reply: item.reply, revision: item.revision }
   if (await props.submit('tickets/' + item.id + '/' + (vendor ? 'resolve' : 'reopen'), body, vendor ? '处理结果已提交。' : '补充说明已提交。')) {
     response.value = null
     status.value = ''
@@ -44,7 +43,7 @@ async function sendReply() {
 }
 
 function closeTicket(row) {
-  return props.submit('tickets/' + row.id + '/close', props.demo ? {} : { revision: row.revision }, '工单已关闭。')
+  return props.submit('tickets/' + row.id + '/close', { revision: row.revision }, '工单已关闭。')
 }
 
 function showAllTickets() {
@@ -63,7 +62,7 @@ function showAllTickets() {
       <label>关联订单<select v-model="newTicket.order_id"><option value="">无需关联</option>
         <option v-for="order in state.orders" :key="order.id" :value="order.id">订单 {{ order.id }} · {{ order.product_name }}</option>
       </select></label>
-      <label v-if="!demo && !newTicket.order_id">办理厂商
+      <label v-if="!newTicket.order_id">办理厂商
         <select v-model="newTicket.manufacturer_id" required><option value="">选择已有直购订单的厂商</option>
           <option v-for="partner in state.partners" :key="partner.id" :value="partner.id">{{ partner.name }}</option>
         </select>
@@ -78,7 +77,7 @@ function showAllTickets() {
       <div class="workspace-record-controls">
         <UiButton v-if="linkedTicket" @click="showAllTickets">查看全部工单</UiButton>
         <label class="ticket-filter">工单状态 <select v-model="status"><option value="">全部</option><option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option></select></label>
-        <UiButton v-if="!vendor && !newTicket" variant="primary" :disabled="busy || (!demo && !state.partners.length)" @click="create">新建工单</UiButton>
+        <UiButton v-if="!vendor && !newTicket" variant="primary" :disabled="busy || !state.partners.length" @click="create">新建工单</UiButton>
       </div>
     </header>
     <details v-for="row in rows" :key="row.id" class="ticket-record" :open="row.id === linkedTicket || undefined">
@@ -99,12 +98,12 @@ function showAllTickets() {
       </form>
       <div v-else-if="vendor ? row.status === 'open' : row.status === 'resolved'" class="operations-actions">
         <UiButton v-if="!vendor" :disabled="busy" @click="closeTicket(row)">确认关闭</UiButton>
-        <UiButton v-if="vendor || demo || row.revision &lt; 20" :disabled="busy" @click="response = { id: row.id, revision: row.revision, reply: '' }">{{ vendor ? '填写处理结果' : '补充并重新打开' }}</UiButton>
+        <UiButton v-if="vendor || row.revision &lt; 20" :disabled="busy" @click="response = { id: row.id, revision: row.revision, reply: '' }">{{ vendor ? '填写处理结果' : '补充并重新打开' }}</UiButton>
       </div>
       </div>
     </details>
     <UiState v-if="!rows.length" title="暂无符合条件的工单"
-      :description="!demo && !vendor && !state.partners.length ? '完成首次直购下单后，可选择合作厂商提交工单。' : ''" />
+      :description="!vendor && !state.partners.length ? '完成首次直购下单后，可选择合作厂商提交工单。' : ''" />
   </section>
 </template>
 

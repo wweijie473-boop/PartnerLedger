@@ -7,7 +7,6 @@ import { entrances } from './entrances.js'
 import { portalMenus } from './portal-navigation.js'
 import { accountPath } from './auth-session.js'
 import { useSessionAccount } from './useSessionAccount.js'
-import { retailDemoEnabled, retailDemoLocation } from './live/retailDemo.js'
 import { entrance as vEnter } from './ui/entrance.js'
 import './portal.css'
 
@@ -53,8 +52,8 @@ function showPhase(index) {
             <h1 id="portal-title">软件采购，<br />从谈需求到验收</h1>
             <p class="pl-subtitle">客户提需求，代理商整理方案，厂商确认供货。三方在同一个项目里查看需求、报价和交付进度。</p>
             <div class="pl-hero-actions">
-              <a class="pl-primary" href="/experience/dealer">体验代理商工作台 <UiIcon name="forward" :size="15" /></a>
-              <a v-if="retailDemoEnabled" class="pl-secondary" :href="retailDemoLocation('dealer', 'promotion')">体验厂商直购与佣金</a>
+              <a class="pl-primary" href="/login/dealer">进入代理商工作台 <UiIcon name="forward" :size="15" /></a>
+              <a class="pl-secondary" href="/login/dealer?view=promotion">厂商直购与佣金</a>
               <a class="pl-secondary" href="#journey">了解三方协作</a>
             </div>
           </div>
@@ -79,21 +78,21 @@ function showPhase(index) {
             <h3>{{ currentPhase.prompt }}</h3>
             <p>{{ currentPhase.note }}</p>
             <dl><div v-for="[label,value] in currentPhase.rows" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div></dl>
-            <a :href="'/experience/' + exampleRole.role">体验{{ exampleRole.label }}工作台</a>
+            <a :href="'/login/' + exampleRole.role">进入{{ exampleRole.label }}工作台</a>
           </div>
         </article>
       </div></section>
       <section id="roles" class="pl-wrap pl-role-section" tabindex="-1" aria-labelledby="portal-roles-title">
         <header v-enter>
           <h2 id="portal-roles-title">三个工作台，各自从哪里开始？</h2>
-          <p>可以直接打开演示，用示例项目看看每种身份的日常工作。</p>
+          <p>选择对应身份登录，进入所属组织的协作工作台。</p>
         </header>
         <ul v-enter:children class="pl-role-grid">
           <li v-for="entry in entrances" :key="entry.role">
             <span class="pl-role-icon"><UiIcon :name="entry.icon" :size="21" /></span>
             <h3>{{ entry.label }}</h3>
             <p>{{ entry.description }}</p>
-            <a :href="'/experience/' + entry.role">体验{{ entry.label }}工作台 <UiIcon name="forward" :size="14" /></a>
+            <a :href="'/login/' + entry.role">进入{{ entry.label }}工作台 <UiIcon name="forward" :size="14" /></a>
           </li>
         </ul>
       </section>
@@ -107,8 +106,7 @@ function showPhase(index) {
           <p class="pl-kicker">商机拾遗</p>
           <h2 id="portal-opportunity-title">客户多问了一句，也值得跟进</h2>
           <p>比如客户买 ERP 时，还想接入现有的仓储系统，原厂暂时做不了。把需求记进商机拾遗，就能翻看团队以往的合作记录，找做过类似项目的同事帮忙引荐，再记录后续进展。</p>
-          <a class="pl-primary" href="/experience/dealer?view=opportunities">体验商机拾遗</a>
-          <small>演示使用虚构项目和合作记录</small>
+          <a class="pl-primary" href="/login/dealer?view=opportunities">进入商机拾遗</a>
         </div>
       </section>
     </main>
@@ -134,7 +132,6 @@ function showPhase(index) {
             <ul>
               <li v-if="signedIn"><a :href="accountPath">账号与组织</a></li>
               <li v-else><a href="/login">登录</a> · <a href="/register">注册</a></li>
-              <li><a href="/experience/dealer">免登录体验</a></li>
               <li><a href="/ui">界面组件</a></li>
             </ul>
           </section>

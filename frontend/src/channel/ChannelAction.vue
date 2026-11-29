@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { UiButton, UiField } from '../ui/index.js'
-import { actionLabels, roles } from './domain.js'
+import { actionLabels } from './domain.js'
 import { formatCents, lineCents, quoteCents } from './quoteMoney.js'
 
 const props = defineProps({
@@ -22,7 +22,7 @@ future.setDate(future.getDate() + 30)
 const toDate = date => date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
 const prepared = props.action === 'submitInquiry' ? props.inquiryDraft : null
 const form = reactive({
-  title: '', requirement: '', customerName: props.role === 'dealer' ? roles.customer.company : '', dueDate: '', summary: prepared?.summary ?? props.project?.inquiry?.summary ?? '',
+  title: '', requirement: '', customerName: '', dueDate: '', summary: prepared?.summary ?? props.project?.inquiry?.summary ?? '',
   product: prepared?.productId || props.project?.product || '', note: '', validUntil: toDate(future),
   deliveryDays: quoteAction && lastQuote ? lastQuote.deliveryDays : 15,
   lines: quoteAction && lastQuote ? lastQuote.lines.map(line => ({ ...line })) : [{ label: '软件用户授权', quantity: 1, unitPrice: '' }],

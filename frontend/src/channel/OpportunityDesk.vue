@@ -79,7 +79,7 @@ async function save(payload) {
 <template>
   <div v-page-fade.changes="selected || tab" class="op-desk">
     <template v-if="!selected">
-      <header class="page-heading ch-head"><div><p class="ch-kicker">代理商团队 · {{ live ? '正式商机' : '本地演示' }}</p><h1>商机拾遗</h1><p class="muted">客户额外提的需求，团队里谁能接？从一条走访记录找到有合作依据的伙伴。</p></div>
+      <header class="page-heading ch-head"><div><p class="ch-kicker">代理商团队 · 正式商机</p><h1>商机拾遗</h1><p class="muted">客户额外提的需求，团队里谁能接？从一条走访记录找到有合作依据的伙伴。</p></div>
         <UiButton variant="primary" icon="add" @click="open('capture')">记录附加需求</UiButton>
       </header>
       <section class="metric-grid" aria-label="商机概况">

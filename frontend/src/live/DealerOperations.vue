@@ -9,7 +9,7 @@ import DealerFunds from './DealerFunds.vue'
 import DealerTickets from './DealerTickets.vue'
 import './dealer-operations.css'
 
-const props = defineProps({ view: String, title: String, role: String, identity: String, request: Function, demo: Boolean })
+const props = defineProps({ view: String, title: String, role: String, identity: String, request: Function })
 const emit = defineEmits(['navigate'])
 const controller = new AbortController()
 const loading = ref(true)
@@ -33,7 +33,7 @@ async function load() {
   error.value = ''
   try {
     const read = path => props.request(path, { signal: controller.signal })
-    state.value = props.demo ? await read(operations) : await readChannelOperations(read, props.view, props.role)
+    state.value = await readChannelOperations(read, props.view, props.role)
   } catch (cause) {
     if (!controller.signal.aborted) error.value = cause.message
   } finally {
@@ -48,7 +48,7 @@ async function submit(path, body, message) {
   notice.value = ''
   try {
     const isUpdate = /^(customers|renewals|allowances)\//.test(path)
-    const method = !props.demo && isUpdate ? 'PUT' : 'POST'
+    const method = isUpdate ? 'PUT' : 'POST'
     await props.request(operations + '/' + path, { method, body, signal: controller.signal })
     if (!controller.signal.aborted) {
       notice.value = message
@@ -96,7 +96,7 @@ onUnmounted(() => {
         <div class="operations-actions"><UiButton @click="emit('navigate', 'promotion')">推广获客</UiButton><UiButton @click="emit('navigate', 'assisted')">代客下单</UiButton><UiButton @click="emit('navigate', 'funds-overview')">资金总览</UiButton></div>
       </UiCard>
     </template>
-    <DealerCustomers v-else-if="view === 'customers'" :state="state" :busy="busy" :submit="submit" :request="request" :demo="demo" @navigate="emit('navigate', $event)" />
+    <DealerCustomers v-else-if="view === 'customers'" :state="state" :busy="busy" :submit="submit" :request="request" @navigate="emit('navigate', $event)" />
     <DealerRenewals v-else-if="view === 'renewals'" :rows="state.renewals" :busy="busy" :submit="submit" />
     <UiCard v-else-if="view === 'application-queue'" title="财务申请记录">
       <label class="operations-check"><input v-model="pendingOnly" type="checkbox"> 仅看待处理申请</label>
@@ -110,7 +110,7 @@ onUnmounted(() => {
       </div>
       <UiState v-else title="暂无符合条件的申请" />
     </UiCard>
-    <DealerTickets v-else-if="view === 'service-tickets' || view === 'vendor-tickets'" :state="state" :role="role" :identity="identity" :busy="busy" :submit="submit" :demo="demo" />
-    <DealerFunds v-else :state="state" :view="view" :busy="busy" :submit="submit" :demo="demo" @navigate="emit('navigate', $event)" />
+    <DealerTickets v-else-if="view === 'service-tickets' || view === 'vendor-tickets'" :state="state" :role="role" :identity="identity" :busy="busy" :submit="submit" />
+    <DealerFunds v-else :state="state" :view="view" :busy="busy" :submit="submit" @navigate="emit('navigate', $event)" />
   </div>
 </template>

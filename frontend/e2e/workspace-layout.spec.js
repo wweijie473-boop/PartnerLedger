@@ -3,10 +3,32 @@ import { expect, test } from '@playwright/test'
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
 const height = element => element.evaluate(field => field.getBoundingClientRect().height)
+const dealerOrg = { id: '236', name: '天津助飞企业咨询管理有限公司', kind: 'RESELLER' }
+
+async function setupDealerSession(page) {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('partnerledger-api-session', JSON.stringify({ token: 'layout-session', expiresAt: Date.now() + 60_000 }))
+  })
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url())
+    const reply = data => route.fulfill({ json: { code: 200, message: 'success', data } })
+    if (pathname === '/api/user/profile') return reply({ id: '1', username: 'test_dealer', organization: dealerOrg })
+    if (pathname === '/api/org/current') return reply(dealerOrg)
+    if (pathname === '/api/workspace/badges') return reply({ total: 0, pages: {}, items: [] })
+    if (pathname === '/api/channel/v1/projects/workspace') {
+      return reply({ items: [], counts: { all: 0, mine: 0, partners: 0 }, stages: [], next_cursor: null })
+    }
+    if (pathname === '/api/channel/v1/opportunities/desk') {
+      return reply({ items: [], partners: [], gaps: [], reverseMatches: [], tasks: [] })
+    }
+    return reply({ items: [], next_cursor: null })
+  })
+}
 
 test('multiline fields start at their configured height, grow with content, and shrink again', async ({ page }) => {
+  await setupDealerSession(page)
   await page.setViewportSize({ width: 390, height: 850 })
-  await page.goto('/experience/dealer?view=visits')
+  await page.goto('/login/dealer?view=visits')
   const notes = page.getByRole('textbox', { name: '拜访记录' })
   await expect(notes).toHaveCSS('resize', 'none')
   const initial = await height(notes)
@@ -29,9 +51,10 @@ test('multiline fields start at their configured height, grow with content, and 
   await expect.poll(() => height(notes)).toBe(initial)
 })
 
-test('the scrollbar gutter and blue all-functions button stay stable across pages and dialogs', async ({ page }) => {
+test('the scrollbar gutter and blue all-functions button stay stable across pages', async ({ page }) => {
+  await setupDealerSession(page)
   await page.setViewportSize({ width: 1440, height: 850 })
-  await page.goto('/experience/dealer')
+  await page.goto('/login/dealer')
   await expect(page.getByRole('heading', { name: '代理商工作台' })).toBeVisible()
   const header = page.locator('.pl-bar')
   const readWidth = () => header.evaluate(element => ({
@@ -39,7 +62,6 @@ test('the scrollbar gutter and blue all-functions button stay stable across page
   }))
   const initial = await readWidth()
   await expect(page.locator('html')).toHaveCSS('scrollbar-gutter', 'stable')
-  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(850)
   expect(await page.evaluate(() => document.body.getBoundingClientRect().width)).toBeLessThan(1440)
   const all = page.getByRole('button', { name: '全部功能' })
   await expect(all).toHaveCSS('background-color', 'rgb(0, 103, 184)')
@@ -50,19 +72,15 @@ test('the scrollbar gutter and blue all-functions button stay stable across page
   await page.getByRole('textbox', { name: '拜访记录' }).fill('核对系统权限。\n'.repeat(75))
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(850)
   expect(await readWidth()).toEqual(initial)
-  await page.getByRole('button', { name: '切换身份', exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  expect(await readWidth()).toEqual(initial)
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeHidden()
   await page.getByRole('navigation', { name: '工作台栏目' }).getByRole('button', { name: '工作总览' }).click()
   await expect(page.getByRole('heading', { name: '代理商工作台' })).toBeVisible()
   expect(await readWidth()).toEqual(initial)
 })
 
 test('site search fits its full placeholder before and after focus', async ({ page }) => {
+  await setupDealerSession(page)
   const search = page.getByRole('searchbox', { name: '搜索站内功能' })
-  for (const path of ['/', '/experience/dealer']) {
+  for (const path of ['/', '/login/dealer']) {
     for (const width of [1440, 1021, 941, 761, 320]) {
       await page.setViewportSize({ width, height: 850 })
       await page.goto(path)
@@ -86,8 +104,9 @@ test('site search fits its full placeholder before and after focus', async ({ pa
 })
 
 test('the full directory packs groups within each column and fits a narrow viewport', async ({ page }) => {
+  await setupDealerSession(page)
   await page.setViewportSize({ width: 1440, height: 850 })
-  await page.goto('/experience/dealer')
+  await page.goto('/login/dealer')
   const trigger = page.getByRole('button', { name: '全部功能' })
   const directory = page.getByRole('navigation', { name: '全部工作台功能' })
   await trigger.click()

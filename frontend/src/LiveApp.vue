@@ -401,7 +401,6 @@ function openOpportunity(id = '', projectId = '') {
       </UiCard>
       <div class="access-links">
         <a :href="identityLink(isRegister ? 'login' : 'register')">{{ isRegister ? '已有账号？登录' : '没有账号？注册' }}</a>
-        <a :href="'/experience/' + (entry || 'dealer')">体验演示</a>
       </div>
     </section>
   </main>
@@ -509,7 +508,7 @@ function openOpportunity(id = '', projectId = '') {
         </div>
       </section>
     </template>
-    <footer class="live-links"><a href="/">平台首页</a><a :href="'/experience/' + entry">{{ kindLabel }}演示</a></footer>
+    <footer class="live-links"><a href="/">平台首页</a></footer>
   </WorkspaceShell>
 </template>
 

@@ -3,17 +3,16 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { requestApi } from '../api.js'
 import { UiBadge, UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
-import { demoStore } from './retailDemo.js'
 import {
-  clearRetailCheckout, customerOrderLink, pendingRetailOrder, readRetailCatalog, readRetailCheckout,
+  clearRetailCheckout, customerOrderLink, readRetailCatalog, readRetailCheckout,
   retailApi as api, retailCheckoutStorageKey, saveRetailCheckout, withRetailCheckoutLock,
 } from './retailRequest.js'
 
-const props = defineProps({ mode: String, title: String, role: String, request: Function, identity: String, demo: Boolean })
+const props = defineProps({ mode: String, title: String, role: String, request: Function, identity: String })
 const emit = defineEmits(['navigate'])
 const params = new URLSearchParams(location.search)
 const code = params.get('code') ?? ''
-const orderID = !props.demo && ['retail-orders', 'manufacturer-receipts'].includes(props.mode) ? params.get('order_id') : null
+const orderID = ['retail-orders', 'manufacturer-receipts'].includes(props.mode) ? params.get('order_id') : null
 const promotion = props.mode === 'promotion'
 const assisted = props.mode === 'assisted'
 const checkout = props.mode === 'checkout'
@@ -25,7 +24,7 @@ const capable = /^[a-f0-9]{32}$/.test(code)
 const storefront = '/retail-store?' + new URLSearchParams({ code })
 const checkoutMode = assisted || props.mode === 'retail-orders' && dealer ? 'assisted' : 'checkout'
 const orderJournalKey = 'partnerledger-retail-checkout:' + props.identity + ':' + checkoutMode
-const recoverable = !props.demo && (assisted || checkout || props.mode === 'retail-orders' && !vendor)
+const recoverable = assisted || checkout || props.mode === 'retail-orders' && !vendor
 const pendingCheckout = ref(recoverable ? readRetailCheckout(orderJournalKey) : null)
 const rejectedCheckout = ref(false)
 const controller = new AbortController()
@@ -149,7 +148,7 @@ async function run(task) {
 function generate() {
   run(async () => {
     const result = await write('/promotion', { manufacturer_id:maker.value })
-    const url = new URL(props.demo ? demoStore : '/retail-store', location.origin)
+    const url = new URL('/retail-store', location.origin)
     url.searchParams.set('code', result.code)
     const { default: qrCode } = await import('qrcode')
     const image = await qrCode.toDataURL(url.href, { width:240, margin:2 })
@@ -202,12 +201,6 @@ function submitOrder() {
     if (!item || !Number.isInteger(quantity.value) || quantity.value < 1 || quantity.value > 10000) return
     const draft = { product_id:item.product_id, quantity:quantity.value, expected_unit_cents:item.unit_cents,
       ...(assisted ? { customer_id:customer.value } : { code }) }
-    if (props.demo) {
-      await write('/orders', pendingRetailOrder(orderJournalKey, draft, item))
-      sessionStorage.removeItem(orderJournalKey)
-      emit('navigate', 'retail-orders')
-      return
-    }
     await withRetailCheckoutLock(orderJournalKey, async () => {
       refreshPendingCheckout()
       if (pendingCheckout.value) return
@@ -307,7 +300,7 @@ function advance(row, action, refValue) {
     <UiState v-if="loading" state="loading" title="正在读取业务记录" />
 
     <UiCard v-else-if="promotion" title="厂商专属推广码">
-      <p class="muted">{{ demo ? '客户扫码进入厂商演示官网。付款归厂商，订单自动归属当前代理商。' : '客户扫码进入本平台的厂商订购专区。通过该入口提交的订单会归属当前代理商。' }}</p>
+      <p class="muted">客户扫码进入本平台的厂商订购专区。通过该入口提交的订单会归属当前代理商。</p>
       <form class="retail-form" @submit.prevent="generate">
         <label>推广厂商<select v-model="maker" required :disabled="busy" @change="href=''; qr=''"><option value="">选择厂商</option><option v-for="[id,name] in makers" :key="id" :value="id">{{ name }}</option></select></label>
         <UiButton type="submit" variant="primary" :disabled="!maker" :loading="busy">生成推广二维码</UiButton>
@@ -315,7 +308,7 @@ function advance(row, action, refValue) {
       <UiState v-if="!makers.length && !error" title="当前没有厂商上架直购产品" />
       <div v-if="qr" class="retail-qr">
         <img :src="qr" width="240" height="240" alt="扫码查看厂商订购产品">
-        <div><a :href="href" target="_blank" rel="noopener">预览推广页面</a><input :value="href" readonly aria-label="推广链接"><UiButton @click="copyLink">复制链接</UiButton> <a :href="qr" download="partnerledger-promotion.png">保存二维码</a><p v-if="localPreview" class="muted">{{ demo ? '当前二维码仅供本机预览。手机扫码请从同一网络可访问的地址打开演示，再生成二维码。' : '当前链接供本机预览。对外推广请从已部署的渠智链地址生成二维码。' }}</p></div>
+        <div><a :href="href" target="_blank" rel="noopener">预览推广页面</a><input :value="href" readonly aria-label="推广链接"><UiButton @click="copyLink">复制链接</UiButton> <a :href="qr" download="partnerledger-promotion.png">保存二维码</a><p v-if="localPreview" class="muted">当前链接供本机预览。对外推广请从已部署的渠智链地址生成二维码。</p></div>
       </div>
     </UiCard>
 
@@ -334,7 +327,7 @@ function advance(row, action, refValue) {
     </UiCard>
 
     <UiCard v-else-if="assisted || checkout" :title="assisted ? '创建代客订单' : '核对订购信息'">
-      <p class="muted">{{ demo ? '选定客户和产品后，在订单列表打开客户确认链接，交给客户确认并模拟付款。' : assisted ? '创建订单后，把确认链接发给关联客户。客户登录后确认订单并向厂商付款。' : '提交后请按厂商提供的方式付款，由厂商核对并登记收款。' }}</p>
+      <p class="muted">{{ assisted ? '创建订单后，把确认链接发给关联客户。客户登录后确认订单并向厂商付款。' : '提交后请按厂商提供的方式付款，由厂商核对并登记收款。' }}</p>
       <form v-if="!pendingCheckout && offers.length && (!assisted || customers.length)" class="retail-form" @submit.prevent="submitOrder">
         <label v-if="assisted">关联客户<select v-model="customer" required><option value="">选择客户</option><option v-for="item in customers" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
         <label>订购产品<select v-model="product" required><option value="">选择产品</option><option v-for="item in offers" :key="item.product_id" :value="item.product_id">{{ item.manufacturer }} · {{ item.name }} · {{ item.version }} · {{ money(item.unit_cents) }}</option></select></label>
@@ -346,7 +339,7 @@ function advance(row, action, refValue) {
     </UiCard>
 
     <template v-else-if="ledger">
-      <p v-if="vendor || dealer" class="muted">{{ vendor && receiptView ? (demo ? '客户完成模拟付款后，订单归入厂商收款，同时生成代理商佣金。' : '核对客户已付金额和凭证后登记收款，订单佣金会进入代理商结算台账。') : vendor ? '核对代理商、佣金金额和催办记录后，登记转账凭证。' : '厂商确认收款后可查看待结算金额，每笔订单每 24 小时可催结算一次。' }}</p>
+      <p v-if="vendor || dealer" class="muted">{{ vendor && receiptView ? '核对客户已付金额和凭证后登记收款，订单佣金会进入代理商结算台账。' : vendor ? '核对代理商、佣金金额和催办记录后，登记转账凭证。' : '厂商确认收款后可查看待结算金额，每笔订单每 24 小时可催结算一次。' }}</p>
       <section v-if="summary" class="metric-grid workspace-finance-metrics" aria-label="结算概况">
         <UiMetricCard label="待结算佣金" :value="money(summary.settlement_cents)" icon="quote" />
         <UiMetricCard label="已结算佣金" :value="money(summary.settled_cents)" icon="check" />
@@ -369,11 +362,11 @@ function advance(row, action, refValue) {
             <UiBadge :tone="tones[row.status]" dot>{{ labels[row.status] }}</UiBadge>
             <small v-if="row.commission?.reminder_count">催结算 {{ row.commission.reminder_count }} 次 · 最近 {{ new Date(row.commission.reminded_at).toLocaleString() }}</small>
             <small v-if="row.commission?.settled_at">结算 {{ new Date(row.commission.settled_at).toLocaleString() }}</small>
-            <small v-if="vendor && row.receipt_ref">{{ demo ? '模拟收款凭证' : '收款凭证' }} {{ row.receipt_ref }}</small>
-            <small v-if="row.payout_ref">{{ demo ? '模拟转账凭证' : '转账凭证' }} {{ row.payout_ref }}</small>
+            <small v-if="vendor && row.receipt_ref">收款凭证 {{ row.receipt_ref }}</small>
+            <small v-if="row.payout_ref">转账凭证 {{ row.payout_ref }}</small>
             <div v-if="dealer && row.source === 'assisted' && row.status === 'confirmation'" class="retail-actions">
-              <a :href="demo ? row.checkout_path : customerOrderLink(row.id)" target="_blank" rel="noopener">打开客户确认链接</a>
-              <UiButton v-if="!demo && clipboardAvailable" compact variant="text" :disabled="busy" @click="copyCustomerLink(row.id)">复制链接</UiButton>
+              <a :href="customerOrderLink(row.id)" target="_blank" rel="noopener">打开客户确认链接</a>
+              <UiButton v-if="clipboardAvailable" compact variant="text" :disabled="busy" @click="copyCustomerLink(row.id)">复制链接</UiButton>
             </div>
             <small v-if="role === 'customer' && row.status === 'payment'">请按厂商提供的方式付款，完成后由厂商确认收款。</small>
             <div v-if="role === 'customer' && row.status === 'confirmation'" class="retail-actions"><UiButton compact :disabled="busy" @click="advance(row,'confirm')">确认订单</UiButton> <UiButton compact :disabled="busy" @click="advance(row,'decline')">拒绝</UiButton></div>

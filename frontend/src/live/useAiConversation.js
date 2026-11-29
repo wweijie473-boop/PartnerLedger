@@ -1,8 +1,6 @@
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
-import { aiDemoProject, routeDemoWorkspace } from '../channel/aiInquiryDemo.js'
 import { createHttpVisitRepository } from './httpVisits.js'
-import { createVisitDraftStore } from './visitDrafts.js'
 import { createWorkflowJournal } from './aiWorkflowJournal.js'
 import { createAiSessionStore } from './aiChatSessions.js'
 import { streamWorkspaceChat } from './aiStreamClient.js'
@@ -25,16 +23,14 @@ export { workspaceSkills, skillShortcuts }
 const draftPath = id => '/api/channel/v1/projects/' + encodeURIComponent(id) + '/inquiry-draft'
 
 export function useAiConversation(props, log) {
-  const demo = Boolean(props.demoRepository)
-  const repo = demo ? props.demoRepository : createHttpProjectRepository(props.request)
-  const visitsRepo = demo ? null : createHttpVisitRepository(props.request)
-  const demoVisits = demo ? createVisitDraftStore('demo:rs-beichen', props.storage) : null
+  const repo = createHttpProjectRepository(props.request)
+  const visitsRepo = createHttpVisitRepository(props.request)
   const controller = new AbortController()
   const options = { signal: controller.signal }
   const get = path => props.request(path, options)
   const post = (path, body, timeout) => props.request(path, { ...options, method: 'POST', body, timeout })
 
-  const sessionScope = demo ? 'demo' : `${props.organizationId}:${props.userId}`
+  const sessionScope = `${props.organizationId}:${props.userId}`
   const sessionStore = createAiSessionStore(sessionScope, props.storage)
   const initialStore = sessionStore.loadInitial(props.initialProject || '')
 
@@ -141,16 +137,14 @@ export function useAiConversation(props, log) {
 
   const stepHandlers = {
     async createProject({ input: payload, requestId }) {
-      return demo ? repo.create(payload) : repo.create(payload, requestId)
+      return repo.create(payload, requestId)
     },
     async saveInquiryDraft({ input: payload, context, requestId }) {
       const created = context.create_project
       const projectId = payload.projectId || created?.id || ''
       const revision = payload.revision ?? created?.revision
       const body = { revision, confirmed: true, productId: payload.productId, requirement: payload.requirement }
-      return demo
-        ? repo.saveInquiryDraft(projectId, body, { ...aiDemoProject, title: payload.newProjectTitle || aiDemoProject.title, requirement: payload.source })
-        : props.request(draftPath(projectId), { method: 'POST', body: { ...body, requestId } })
+      return props.request(draftPath(projectId), { method: 'POST', body: { ...body, requestId } })
     },
     async submitInquiry({ input: payload, context, requestId }) {
       const created = context.create_project
@@ -158,12 +152,10 @@ export function useAiConversation(props, log) {
       const projectId = payload.projectId || created?.id || draft?.projectId
       const revision = payload.revision ?? created?.revision ?? draft?.projectRevision
       const body = { product: payload.productId, summary: draft?.summary || payload.summary }
-      return demo ? repo.act(projectId, 'submitInquiry', body, revision) : repo.act(projectId, 'submitInquiry', body, revision, requestId)
+      return repo.act(projectId, 'submitInquiry', body, revision, requestId)
     },
     async projectAction({ input: payload, requestId }) {
-      return demo
-        ? repo.act(payload.projectId, payload.action, payload.body, payload.revision)
-        : repo.act(payload.projectId, payload.action, payload.body, payload.revision, requestId)
+      return repo.act(payload.projectId, payload.action, payload.body, payload.revision, requestId)
     },
     async saveVisit({ input: payload, requestId }) {
       const visitPayload = {
@@ -173,17 +165,9 @@ export function useAiConversation(props, log) {
         additional: payload.additionalNote,
         reviewed: true,
       }
-      if (demo) {
-        return demoVisits.save({ ...visitPayload, ...payload.criteria, confirmed: true }, 0)
-      }
       return visitsRepo.save('', visitPayload, 0, requestId)
     },
     async confirmVisitOpportunity({ input: payload, context, requestId }) {
-      if (demo) {
-        const current = await repo.opportunityDesk()
-        const existing = current.items.find(item => item.projectId === payload.projectId && item.note === payload.additionalNote)
-        return existing || repo.captureOpportunity(payload.projectId, { note: payload.additionalNote, ...payload.criteria })
-      }
       const saved = context.save_visit
       return visitsRepo.confirm(saved.id, saved.revision, true, requestId, payload.criteria)
     },
@@ -206,8 +190,7 @@ export function useAiConversation(props, log) {
     },
     async submitOrderInvoice({ input: payload }) {
       const bridge = await createRetailSkillBridge(ctx)
-      const path = bridge.demo ? '/operations/invoices' : '/operations/finance/invoices'
-      await bridge.request(retailApi + path, {
+      await bridge.request(retailApi + '/operations/finance/invoices', {
         method: 'POST',
         body: { order_id: payload.orderId, title: payload.invoiceTitle },
       })
@@ -215,33 +198,24 @@ export function useAiConversation(props, log) {
     },
     async createServiceTicket({ input: payload, requestId }) {
       const bridge = await createRetailSkillBridge(ctx)
-      const body = bridge.demo
-        ? {
-            subject: payload.subject,
-            category: payload.category,
-            order_id: payload.orderId || '',
-            detail: payload.detail,
-            request_id: requestId,
-          }
-        : {
-            subject: payload.subject,
-            category: payload.category,
-            detail: payload.detail,
-            ...(payload.orderId ? { order_id: payload.orderId } : { manufacturer_id: payload.manufacturerId }),
-            request_id: requestId,
-          }
+      const body = {
+        subject: payload.subject,
+        category: payload.category,
+        detail: payload.detail,
+        ...(payload.orderId ? { order_id: payload.orderId } : { manufacturer_id: payload.manufacturerId }),
+        request_id: requestId,
+      }
       await bridge.request(retailApi + '/operations/tickets', { method: 'POST', body })
       return { subject: payload.subject, category: payload.category, orderId: payload.orderId }
     },
   }
 
-  const journalKey = demo ? '' : `partnerledger-ai-workflow:${props.organizationId}:${props.userId}`
+  const journalKey = `partnerledger-ai-workflow:${props.organizationId}:${props.userId}`
   const journal = createWorkflowJournal(journalKey, stepHandlers, props.storage)
   const pendingWrite = computed(() => journal.state.job)
   const recoveryError = computed(() => journal.state.error)
 
   const ctx = {
-    demo,
     repo,
     options,
     request: props.request,
@@ -251,9 +225,7 @@ export function useAiConversation(props, log) {
     projects,
     inquiryProjects,
     getProduct(id) {
-      return demo
-        ? repo.listProducts().then(items => items.find(item => String(item.id) === String(id)))
-        : props.request('/api/products/' + encodeURIComponent(id), options)
+      return props.request('/api/products/' + encodeURIComponent(id), options)
     },
   }
 
@@ -293,7 +265,7 @@ export function useAiConversation(props, log) {
 
   async function readDraft(id) {
     try {
-      return demo ? repo.getInquiryDraft(id) : await props.request(draftPath(id), options)
+      return await props.request(draftPath(id), options)
     } catch (cause) {
       if (cause.status === 404) return null
       throw cause
@@ -324,7 +296,7 @@ export function useAiConversation(props, log) {
 
   function projectFromText(text) {
     const matching = projects.value.filter(project => text.includes(project.title) ||
-      (demo ? text.includes(project.id) : new RegExp('(?:^|[^0-9])(?:#|项目\\s*)' + project.id + '(?![0-9])').test(text)))
+      new RegExp('(?:^|[^0-9])(?:#|项目\\s*)' + project.id + '(?![0-9])').test(text))
     if (matching.length > 1) throw new Error('这条消息提到了多个项目，请在上方选择目标项目后再发送。')
     const project = matching[0]
     if (project) selectedId.value = project.id
@@ -389,19 +361,6 @@ export function useAiConversation(props, log) {
     current.partners = await queryVisitPartners(ctx, current.criteria)
   }
 
-  function demoChatReply(text) {
-    if (/^(?:你好|您好|嗨|在吗|hello|hi)\b/i.test(text)) {
-      return `你好！我是渠智链智能业务助手。当前可见 ${projects.value.length} 个协作项目，你可以直接让我查客户、看项目进度、撰写跟进话术，或下达询价、对客报价、下单、记拜访等业务指令。`
-    }
-    if (/区别|什么是\s*(?:ERP|MES|WMS)/i.test(text)) {
-      return '简单来说：ERP 侧重企业财务、采购、库存与订单经营主干；MES 侧重生产车间排程、工序报工与质检追溯；WMS 侧重库位、批次与扫码出入库。制造客户通常先落 ERP 业财一体，再将车间工序需求作为附加商机对接 MES。'
-    }
-    if (/话术|微信|跟进|怎么谈/.test(text)) {
-      return '可以参考这段跟进话术：\n「王总您好，上次沟通的云端业财一体化方案我们已结合贵司规模梳理好模块范围与实施周期。为确保报价精准不浪费席位，想和您确认一下首期需要开通账号的具体岗位人数，确认后我今天把正式对客方案发您审阅。」'
-    }
-    return `收到你的问题：「${text}」。在本地离线演示空间中我已为你梳理当前台账（共 ${projects.value.length} 个项目）；登录正式工作台后，我将结合贵组织的实时数据库与火山方舟大模型为你深度解答任意业务或日常话题。`
-  }
-
   const chatLinkLabels = {
     customers: '打开客户档案',
     renewals: '打开续费跟进',
@@ -426,11 +385,7 @@ export function useAiConversation(props, log) {
       .map(view => ({ view, label: chatLinkLabels[view] }))
   }
 
-  async function replyWithChat(text) {
-    if (demo) {
-      say(demoChatReply(text))
-      return
-    }
+  async function replyWithChat() {
     working.value = '正在结合全量业务数据深入分析回复'
     const history = buildConversationHistory()
     const res = await post('/api/ai/workspace/chat', { messages: history }, 45000)
@@ -453,17 +408,6 @@ export function useAiConversation(props, log) {
     working.value = '正在理解你的问题与所需技能'
     let streamingTurn = null
     try {
-      if (demo) {
-        const route = routeDemoWorkspace(text)
-        if (disposed.value) return
-        if (route.intent === 'chat' || route.intent === 'help' || !Object.hasOwn(workspaceSkills, route.intent)) {
-          await replyWithChat(text)
-          return
-        }
-        await openSkillByRoute(route, text)
-        return
-      }
-
       const streamFn = props.stream || streamWorkspaceChat
       let routedSkill = null
       userStopped = false
@@ -515,7 +459,7 @@ export function useAiConversation(props, log) {
         const route = await post('/api/ai/workspace/route', { text }, 32000)
         if (disposed.value) return
         if (route.intent === 'chat' || route.intent === 'help' || !Object.hasOwn(workspaceSkills, route.intent)) {
-          await replyWithChat(text)
+          await replyWithChat()
           return
         }
         await openSkillByRoute(route, text)
@@ -574,9 +518,7 @@ export function useAiConversation(props, log) {
         })
         return
       }
-      const head = summary.demo
-        ? `当前共有 ${summary.items.length} 家演示客户档案：`
-        : `当前你的组织共有 ${summary.items.length} 家客户档案（其中已关联签约客户 ${summary.linkedCount} 家、潜在跟进客户 ${summary.prospectCount} 家）：`
+      const head = `当前你的组织共有 ${summary.items.length} 家客户档案（其中已关联签约客户 ${summary.linkedCount} 家、潜在跟进客户 ${summary.prospectCount} 家）：`
       say(head, { customersCard: summary })
       return
     }
@@ -611,7 +553,7 @@ export function useAiConversation(props, log) {
       return
     }
 
-    if (!project && ['prepare_inquiry', 'submit_inquiry'].includes(route.intent) && route.use_project_requirement && !demo && inquiryProjects.value.length) {
+    if (!project && ['prepare_inquiry', 'submit_inquiry'].includes(route.intent) && route.use_project_requirement && inquiryProjects.value.length) {
       project = await repo.get(inquiryProjects.value[0].id, options)
       if (project) {
         selectedId.value = project.id
@@ -635,7 +577,7 @@ export function useAiConversation(props, log) {
         return
       }
       const source = route.use_project_requirement
-        ? project?.requirement || (demo ? aiDemoProject.requirement : '')
+        ? project?.requirement || ''
         : text
       if (!source && !manual) {
         say('请先选择含采购需求的项目，或直接描述所需模块、人数与部署方式。')
@@ -825,7 +767,7 @@ export function useAiConversation(props, log) {
           approvalError.value = '请填写新采购项目名称。'
           return
         }
-        if (!demo && !item.customerId) {
+        if (!item.customerId) {
           approvalError.value = '请选择已建立代理关系的企业客户。'
           return
         }
@@ -854,9 +796,7 @@ export function useAiConversation(props, log) {
           id: 'create_project',
           label: '自动新建采购项目',
           kind: 'createProject',
-          input: demo
-            ? { title: item.newProjectTitle.trim(), requirement: item.source }
-            : { title: item.newProjectTitle.trim(), requirement: item.source, customerId: item.customerId },
+          input: { title: item.newProjectTitle.trim(), requirement: item.source, customerId: item.customerId },
         })
       }
       steps.push({
@@ -1045,7 +985,7 @@ export function useAiConversation(props, log) {
       })
       meta = { orderId: item.orderId, invoiceTitle: item.invoiceTitle.trim() }
     } else if (item.kind === 'create_ticket') {
-      if (!item.subject?.trim() || !item.detail?.trim() || (!item.demo && !item.orderId && !item.manufacturerId)) {
+      if (!item.subject?.trim() || !item.detail?.trim() || (!item.orderId && !item.manufacturerId)) {
         approvalError.value = '请填写工单标题、问题描述，并关联订单或合作厂商。'
         return
       }
@@ -1130,7 +1070,7 @@ export function useAiConversation(props, log) {
   }
 
   return {
-    demo, input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects, loadingProjects, projectError, working, isStreaming,
+    input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects, loadingProjects, projectError, working, isStreaming,
     approval, approvalOpen, approvalError, pendingWrite, recoveryError,
     inquiryStepsPreview, applyMarkupToApproval, refreshApprovalMatches, refreshVisitPreview, formatMoneyCents,
     startNewSession, switchSession, deleteSession, clearCurrentSession, stopGeneration,

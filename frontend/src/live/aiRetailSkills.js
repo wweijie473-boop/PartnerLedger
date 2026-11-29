@@ -1,44 +1,12 @@
 import { formatCents } from '../channel/quoteMoney.js'
 import { customerOrderLink, readRetailCatalog, retailApi } from './retailRequest.js'
 
-const demoSessionKey = 'partnerledger-retail-demo-session-v1'
-
 export async function createRetailSkillBridge(ctx) {
   if (ctx.retailRequest) {
-    return { demo: ctx.demo, request: ctx.retailRequest }
-  }
-  if (!ctx.demo) {
-    return {
-      demo: false,
-      request: (path, options = {}) => ctx.request(path, { ...ctx.options, ...options }),
-    }
-  }
-  const { requestRetailDemo, retailDemoEnabled } = await import('./retailDemo.js')
-  if (!retailDemoEnabled) {
-    throw new Error('当前环境未开启本地直购与运营演示服务。')
-  }
-  let saved = null
-  try {
-    saved = JSON.parse(globalThis.localStorage?.getItem(demoSessionKey))
-    if (saved?.dealer) await requestRetailDemo('/session', { token: saved.dealer })
-    else saved = null
-  } catch {
-    saved = null
-  }
-  if (!saved?.dealer) {
-    saved = await requestRetailDemo('/sessions', { method: 'POST', body: {} })
-    globalThis.localStorage?.setItem(demoSessionKey, JSON.stringify(saved))
+    return { request: ctx.retailRequest }
   }
   return {
-    demo: true,
-    request(path, options = {}) {
-      const endpoint = path === '/api/channel/v1/organization-links'
-        ? '/organization-links'
-        : path.startsWith(retailApi)
-          ? path.slice(retailApi.length)
-          : path
-      return requestRetailDemo(endpoint, { ...options, token: saved.dealer })
-    },
+    request: (path, options = {}) => ctx.request(path, { ...ctx.options, ...options }),
   }
 }
 
@@ -68,7 +36,6 @@ export async function prepareAssistedOrderSkill(ctx, { text, route }) {
       kind: 'assisted_order',
       skillId: 'assisted_order',
       title: '审批代关联客户直购下单',
-      demo: bridge.demo,
       offers,
       customers,
       productId: String(matchedOffer.product_id),
@@ -103,7 +70,6 @@ export async function prepareRemindCommissionSkill(ctx) {
       kind: 'remind_commission',
       skillId: 'remind_commission',
       title: '审批催办待结算直购佣金',
-      demo: bridge.demo,
       orders: remindable,
       selectedOrderIds: remindable.map(item => String(item.id)),
       stepsPreview: [
@@ -116,20 +82,12 @@ export async function prepareRemindCommissionSkill(ctx) {
 
 export async function prepareApplyInvoiceSkill(ctx, { text, route }) {
   const bridge = await createRetailSkillBridge(ctx)
-  let paidOrders = []
-  let existingInvoices = []
-  if (bridge.demo) {
-    const ops = await bridge.request(retailApi + '/operations')
-    paidOrders = (ops?.orders ?? []).filter(order => order.paid_at)
-    existingInvoices = ops?.invoices ?? []
-  } else {
-    const [orders, finance] = await Promise.all([
-      readRetailCatalog(path => bridge.request(path), retailApi + '/orders', 'before'),
-      readRetailCatalog(path => bridge.request(path), retailApi + '/operations/finance'),
-    ])
-    paidOrders = orders.filter(order => order.paid_at)
-    existingInvoices = finance.filter(row => row.kind === 'invoices')
-  }
+  const [orders, finance] = await Promise.all([
+    readRetailCatalog(path => bridge.request(path), retailApi + '/orders', 'before'),
+    readRetailCatalog(path => bridge.request(path), retailApi + '/operations/finance'),
+  ])
+  const paidOrders = orders.filter(order => order.paid_at)
+  const existingInvoices = finance.filter(row => row.kind === 'invoices')
   const invoicedOrderIds = new Set(existingInvoices.map(item => String(item.order_id)))
   const eligibleOrders = paidOrders.filter(order => !invoicedOrderIds.has(String(order.id)))
   if (!eligibleOrders.length) {
@@ -141,7 +99,6 @@ export async function prepareApplyInvoiceSkill(ctx, { text, route }) {
       kind: 'apply_invoice',
       skillId: 'apply_invoice',
       title: '审批申请直购订单开票',
-      demo: bridge.demo,
       orders: eligibleOrders,
       orderId: String(matchedOrder.id),
       invoiceTitle: route.slots?.invoice_title || matchedOrder.customer || '',
@@ -155,19 +112,11 @@ export async function prepareApplyInvoiceSkill(ctx, { text, route }) {
 
 export async function prepareCreateTicketSkill(ctx, { text, route }) {
   const bridge = await createRetailSkillBridge(ctx)
-  let orders = []
-  let partners = []
-  if (bridge.demo) {
-    const ops = await bridge.request(retailApi + '/operations')
-    orders = ops?.orders ?? []
-    partners = ops?.partners ?? []
-  } else {
-    ;[orders, partners] = await Promise.all([
-      readRetailCatalog(path => bridge.request(path), retailApi + '/orders', 'before'),
-      readRetailCatalog(path => bridge.request(path), retailApi + '/operations/partners'),
-    ])
-  }
-  if (!bridge.demo && !partners.length && !orders.length) {
+  const [orders, partners] = await Promise.all([
+    readRetailCatalog(path => bridge.request(path), retailApi + '/orders', 'before'),
+    readRetailCatalog(path => bridge.request(path), retailApi + '/operations/partners'),
+  ])
+  if (!partners.length && !orders.length) {
     return { message: '当前组织暂无直购合作厂商记录，完成首次直购下单后即可提交厂商服务工单。' }
   }
   const matchedOrder = orders.find(order => text.includes(String(order.id)) || text.includes(order.product_name))
@@ -178,7 +127,6 @@ export async function prepareCreateTicketSkill(ctx, { text, route }) {
       kind: 'create_ticket',
       skillId: 'create_ticket',
       title: '审批提交厂商服务工单',
-      demo: bridge.demo,
       orders,
       partners,
       subject: subject.slice(0, 80),
@@ -201,19 +149,15 @@ export function buildCustomerConfirmUrl(orderId) {
 
 export async function readCustomersSummary(ctx) {
   const bridge = await createRetailSkillBridge(ctx)
-  const rows = bridge.demo
-    ? ((await bridge.request(retailApi + '/operations'))?.customers ?? []).map(item => ({ ...item, linked: true, prospect: false }))
-    : await readRetailCatalog(path => bridge.request(path), retailApi + '/operations/customers')
+  const rows = await readRetailCatalog(path => bridge.request(path), retailApi + '/operations/customers')
   const linkedCount = rows.filter(row => row.linked).length
   const prospectCount = rows.filter(row => row.prospect).length
-  return { demo: bridge.demo, items: rows, linkedCount, prospectCount }
+  return { items: rows, linkedCount, prospectCount }
 }
 
 export async function readOperationsSummary(ctx) {
   const bridge = await createRetailSkillBridge(ctx)
-  const totals = bridge.demo
-    ? (await bridge.request(retailApi + '/operations'))?.totals
-    : await bridge.request(retailApi + '/operations/overview')
+  const totals = await bridge.request(retailApi + '/operations/overview')
   return {
     customers: Number(totals?.customers ?? 0),
     orders: Number(totals?.orders ?? 0),

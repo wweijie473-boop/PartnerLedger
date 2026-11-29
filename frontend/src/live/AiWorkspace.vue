@@ -1,7 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { UiBadge, UiButton, UiIcon } from '../ui/index.js'
-import { aiDemoProject } from '../channel/aiInquiryDemo.js'
 import AiApprovalDialog from './AiApprovalDialog.vue'
 import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
 import { skillShortcuts, useAiConversation, workspaceSkills } from './useAiConversation.js'
@@ -9,7 +8,6 @@ import { useVoiceInput } from './useVoiceInput.js'
 
 const props = defineProps({
   request: Function,
-  demoRepository: Object,
   organizationId: String,
   userId: String,
   organizationName: { type: String, default: '' },
@@ -34,7 +32,7 @@ const showScrollBottom = ref(false)
 const { theme, toggleTheme } = useAiTheme()
 
 const {
-  demo, input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects,
+  input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects,
   loadingProjects, projectError, working, isStreaming, approval, approvalOpen, approvalError, pendingWrite, recoveryError,
   inquiryStepsPreview, applyMarkupToApproval, refreshApprovalMatches, refreshVisitPreview, formatMoneyCents,
   startNewSession, switchSession, deleteSession, clearCurrentSession, stopGeneration,
@@ -45,14 +43,12 @@ const {
   recording, transcribing, autoSending, waveformBars, voiceError,
   startVoice, finishVoice, sendVoice, cancelVoice,
 } = useVoiceInput({
-  demo,
   request: props.request,
   input,
   onReady: () => nextTick(() => composerInput.value?.focus()),
   onSend: () => dispatch(),
 })
 
-const sample = aiDemoProject.requirement + '\n请帮我准备询价草稿。'
 const fitLabels = {
   matched: ['符合已知条件', 'success'],
   needs_confirmation: ['待核实', 'warning'],
@@ -61,7 +57,7 @@ const fitLabels = {
 const checkLabels = { met: '符合', unknown: '待核实', missing: '不符' }
 
 const busy = computed(() => Boolean(working.value || approval.value || pendingWrite.value))
-const orgLabel = computed(() => props.organizationName || (demo ? '本地演示代理商' : '当前代理商组织'))
+const orgLabel = computed(() => props.organizationName || '当前代理商组织')
 const activeSession = computed(() => sessions.value.find(item => item.id === activeSessionId.value) ?? sessions.value[0])
 
 const filteredSessions = computed(() => {
@@ -129,7 +125,7 @@ function toggleSearch() {
 
 function triggerSkill(skill) {
   skillsExpanded.value = false
-  dispatch(demo ? skill.demoPrompt : skill.livePrompt)
+  dispatch(skill.prompt)
 }
 
 async function copyConfirmLink(url) {
@@ -290,7 +286,6 @@ function onEnter(event) {
           <UiIcon name="dealer" :size="13" />
           <span>{{ orgLabel }}</span>
         </span>
-        <span v-if="demo" class="ai-demo-tag">演示</span>
       </div>
     </aside>
 
@@ -365,14 +360,14 @@ function onEnter(event) {
 
           <div class="ai-starter-chips">
             <button
-              v-if="demo"
+              v-if="selectedProject && selectedProject.actions?.includes('submitInquiry')"
               type="button"
               class="ai-starter-chip is-accent"
               :disabled="loadingProjects || !!working || !!pendingWrite"
-              @click="dispatch(sample)"
+              @click="dispatch('请根据当前项目的采购需求整理字段并准备询价草稿')"
             >
               <UiIcon name="ai" :size="14" />
-              <span>试试 ERP 询价示例</span>
+              <span>整理当前项目需求</span>
             </button>
             <button
               v-else
@@ -788,7 +783,7 @@ function onEnter(event) {
                 </div>
 
                 <div class="ai-composer-right">
-                  <span class="ai-model-label">{{ demo ? '本地演示引擎' : '渠智链多模池 · 自动轮换' }}</span>
+                  <span class="ai-model-label">渠智链多模池 · 自动轮换</span>
                   <button
                     type="button"
                     class="ai-mic-btn"
@@ -832,7 +827,6 @@ function onEnter(event) {
       :approval="approval"
       :error="approvalError"
       :working="working"
-      :demo="demo"
       :projects="projects"
       :inquiry-projects="inquiryProjects"
       :skill-labels="workspaceSkills"

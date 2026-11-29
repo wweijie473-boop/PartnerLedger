@@ -8,7 +8,6 @@ const props = defineProps({
   approval: Object,
   error: String,
   working: String,
-  demo: Boolean,
   projects: { type: Array, default: () => [] },
   inquiryProjects: { type: Array, default: () => [] },
   skillLabels: { type: Object, required: true },
@@ -149,7 +148,7 @@ function onInvoiceOrderChange() {
             <UiField label="新项目名称" v-slot="{ control }">
               <input v-bind="control" v-model="approval.newProjectTitle" maxlength="120" required placeholder="输入采购项目名称">
             </UiField>
-            <UiField v-if="!demo" label="关联企业客户" v-slot="{ control }">
+            <UiField label="关联企业客户" v-slot="{ control }">
               <select v-bind="control" v-model="approval.customerId" required>
                 <option value="">选择已关联客户</option>
                 <option v-for="client in approval.customers" :key="client.id" :value="client.id">{{ client.name }}</option>
@@ -158,7 +157,7 @@ function onInvoiceOrderChange() {
           </div>
 
           <UiButton
-            v-if="!demo && !approval.canAutoCreate && !inquiryProjects.length"
+            v-if="!approval.canAutoCreate && !inquiryProjects.length"
             compact
             variant="text"
             @click="emit('open-projects')"
@@ -433,7 +432,7 @@ function onInvoiceOrderChange() {
               </option>
             </select>
           </UiField>
-          <UiField v-if="!approval.demo && !approval.orderId" label="合作软件厂商" required v-slot="{ control }">
+          <UiField v-if="!approval.orderId" label="合作软件厂商" required v-slot="{ control }">
             <select v-bind="control" v-model="approval.manufacturerId" required>
               <option value="">选择合作厂商</option>
               <option v-for="partner in approval.partners" :key="partner.id" :value="String(partner.id)">{{ partner.name }}</option>

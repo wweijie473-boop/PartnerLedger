@@ -1,5 +1,3 @@
-import { parseDemoRequirement } from '../channel/aiInquiryDemo.js'
-
 export const workspaceSkills = Object.freeze({
   match_products: '产品匹配选型',
   prepare_inquiry: '准备采购询价',
@@ -23,74 +21,84 @@ export const skillShortcuts = Object.freeze([
     label: '一键建项并询价',
     icon: 'request',
     description: '提取采购条件、匹配产品、建项并向厂商发询价',
-    demoPrompt: '我们是一家 120 人的制造企业，计划采购 ERP，需要财务和库存模块，希望云部署，授权席位 25 人。请直接发起厂商询价。',
-    livePrompt: '根据当前项目的采购需求匹配产品并发起厂商询价',
+    prompt: '根据当前项目的采购需求匹配产品并发起厂商询价',
   },
   {
     id: 'sales_quote',
     label: '发送对客报价',
     icon: 'quote',
     description: '基于渠道底价按加价比例生成对客报价并发送',
-    demoPrompt: '给财务共享中心项目编制对客报价，按渠道价加价 25%，10 天交付并发给客户',
-    livePrompt: '帮我给当前已拿到渠道报价的项目加价 25% 生成并发送对客报价',
+    prompt: '帮我给当前已拿到渠道报价的项目加价 25% 生成并发送对客报价',
   },
   {
     id: 'place_order',
     label: '确认正式下单',
     icon: 'order',
     description: '核对客户已确认报价与上游有效期后一键下单',
-    demoPrompt: '帮我给已确认对客报价的项目确认下单',
-    livePrompt: '帮我给客户已确认报价的项目正式下单',
+    prompt: '帮我给客户已确认报价的项目正式下单',
   },
   {
     id: 'submit_acceptance',
     label: '提交实施验收',
     icon: 'delivery',
     description: '登记部署、培训与迁移说明并发起客户验收',
-    demoPrompt: '帮我提交实施验收：已完成系统部署、关键用户培训与期初库存核对，请客户验收',
-    livePrompt: '帮我给已供货项目提交实施验收：已完成部署与关键用户培训，请验收',
+    prompt: '帮我给已供货项目提交实施验收：已完成部署与关键用户培训，请验收',
   },
   {
     id: 'capture_visit_opportunity',
     label: '记拜访转商机',
     icon: 'workflow',
     description: '拆分拜访中的附加需求、预匹配伙伴并沉淀商机',
-    demoPrompt: '记一条拜访：今天回访协同办公项目确认了审批流，另外客户还需要把 ERP 与 MES 生产排程接口打通',
-    livePrompt: '记拜访：刚和客户核对了主项目进度，另外客户还需要 ERP 对接 MES 接口开发服务',
+    prompt: '记拜访：刚和客户核对了主项目进度，另外客户还需要 ERP 对接 MES 接口开发服务',
   },
   {
     id: 'assisted_order',
     label: '代客直购下单',
     icon: 'catalog',
     description: '选择上架直购软件与份数，一键生成客户确认单',
-    demoPrompt: '帮我代客直购下单 2 套云财务',
-    livePrompt: '帮我给关联客户代客下单 1 套直购产品',
+    prompt: '帮我给关联客户代客下单 1 套直购产品',
   },
   {
     id: 'remind_commission',
     label: '催办待结佣金',
     icon: 'time',
     description: '筛选可催办的直购订单并向厂商登记结算催办',
-    demoPrompt: '帮我催办待结算的直购订单佣金',
-    livePrompt: '帮我催办当前待结算的直购佣金',
+    prompt: '帮我催办当前待结算的直购佣金',
   },
   {
     id: 'apply_invoice',
     label: '申请订单开票',
     icon: 'quote',
     description: '定位已收款未开票的直购订单并提交开票抬头',
-    demoPrompt: '帮我为已付款的直购订单申请开票',
-    livePrompt: '帮我给已收款的直购订单申请开票',
+    prompt: '帮我给已收款的直购订单申请开票',
   },
   {
     id: 'create_ticket',
     label: '提交服务工单',
     icon: 'delivery',
     description: '关联直购订单或合作厂商一键发起售后工单',
-    demoPrompt: '帮我提交一张授权与交付服务工单：客户付款后尚未收到云财务激活通知，请协助核查',
-    livePrompt: '帮我向合作厂商提交服务工单：授权激活与初始化配置需要技术支持',
+    prompt: '帮我向合作厂商提交服务工单：授权激活与初始化配置需要技术支持',
   },
 ])
+
+function extractRequirementSignals(text) {
+  const count = value => {
+    const number = Number(value)
+    return number >= 1 && number <= 1000000 ? number : null
+  }
+  const employeeCount = count(text.match(/(\d+)\s*人(?:的|规模|左右|企业|公司|员工)|(?:员工人数|员工)\s*[:：]?\s*(\d+)\s*人/)?.slice(1).find(Boolean))
+  const licenseCount = count(text.match(/(?:授权|账号|席位)\s*[:：]?\s*(\d+)\s*(?:席|个|位|人)?|(\d+)\s*(?:个|位|名|席)?\s*(?:授权|账号|席位)/)?.slice(1).find(Boolean))
+  const modules = ['财务', '库存', '生产排程', '工序', '质检', '审批', '合同', '文档'].filter(module => text.includes(module))
+  if (/采购(?:管理|模块)|[、和与及]采购|采购[、和与及]/.test(text)) modules.push('采购')
+  const deployment = ['私有化部署', '私有部署', '本地部署', '云部署', 'SaaS'].find(mode => text.includes(mode)) ?? ''
+  return {
+    enterprise_type: text.includes('制造企业') ? '制造业' : '',
+    employee_count: employeeCount,
+    required_modules: modules,
+    deployment_mode: deployment === '私有化部署' ? '私有部署' : deployment,
+    license_count: licenseCount,
+  }
+}
 
 function parseNumber(match, min, max) {
   if (!match) return undefined
@@ -174,7 +182,7 @@ export function routeLocalWorkspace(text) {
     return { intent: 'project_status', use_project_requirement: true, slots }
   }
 
-  const extracted = parseDemoRequirement(clean)
+  const extracted = extractRequirementSignals(clean)
   const hasExplicitRequirement = Boolean(
     extracted.employee_count || extracted.license_count || extracted.enterprise_type ||
     extracted.required_modules.length || extracted.deployment_mode,

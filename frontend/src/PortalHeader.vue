@@ -16,6 +16,7 @@ const active = ref('')
 const pinned = ref(false)
 const normalizedQuery = computed(() => query.value.normalize('NFKC').trim())
 const role = computed(() => props.workspaceRole || organizationRole(props.account, props.account?.organization))
+const accountLogo = computed(() => role.value === 'dealer' && props.account?.organization?.name?.includes('助飞') ? '/brand/zhufei-logo.png' : '')
 const shortcuts = computed(() => searchPortal(normalizedQuery.value, role.value))
 const remote = ref([])
 const searching = ref(false)
@@ -197,7 +198,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       </nav>
       <div class="pl-account-slot">
         <slot name="account">
-          <WorkspaceAccount v-if="account" :label="account.username" :organization="account.organization.name" :href="accountPath" />
+          <WorkspaceAccount v-if="account" :label="account.username" :organization="account.organization.name" :logo="accountLogo" :href="accountPath" />
           <a v-else-if="signedIn" class="pl-nav-button pl-nav-cta" :href="accountPath">我的账号</a>
           <a v-else class="pl-nav-button pl-nav-cta" href="/login">登录</a>
         </slot>

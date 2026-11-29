@@ -1,14 +1,146 @@
 import { expect, test } from '@playwright/test'
 
-test('打包弹窗一次审批自动执行建项与询价，草稿阶段厂商不可见，发送后厂商可见', async ({ page, context }) => {
+const dealerOrg = { id: '236', name: '天津助飞企业咨询管理有限公司', kind: 'RESELLER' }
+const vendorOrg = { id: '237', name: '畅捷通', kind: 'MANUFACTURER' }
+
+test('打包弹窗一次审批自动执行建项与询价，代理商显示天津助飞名称与 Logo，厂商显示畅捷通', async ({ page, context }) => {
+  const projects = []
+  const drafts = new Map()
+
+  await context.route('**/api/**', async route => {
+    const req = route.request()
+    const { pathname, searchParams } = new URL(req.url())
+    const method = req.method()
+    const token = req.headers().authorization?.replace('Bearer ', '')
+    const isVendor = token === 'vendor-session'
+    const org = isVendor ? vendorOrg : dealerOrg
+    const reply = (data, status = 200, message = 'success') => route.fulfill({ status, json: { code: status, message, data } })
+
+    if (pathname === '/api/user/profile') {
+      return reply({ id: isVendor ? '2' : '1', username: isVendor ? 'test_vendor' : 'test_dealer', organization: org })
+    }
+    if (pathname === '/api/org/current') return reply(org)
+    if (pathname === '/api/workspace/badges') return reply({ total: 0, pages: {}, items: [] })
+    if (pathname === '/api/channel/v1/organization-links') {
+      return reply({ items: [{ id: '239', name: '海川精密机械制造有限公司' }] })
+    }
+    if (pathname === '/api/ai/workspace/stream') {
+      return route.fulfill({ status: 404, json: { code: 404, message: 'not_found', data: null } })
+    }
+    if (pathname === '/api/ai/workspace/route') {
+      const text = req.postDataJSON().text
+      if (text.includes('发送给厂商')) return reply({ intent: 'submit_inquiry', use_project_requirement: true })
+      if (text.includes('项目进展')) return reply({ intent: 'project_status', use_project_requirement: true })
+      return reply({ intent: 'prepare_inquiry', use_project_requirement: false })
+    }
+    if (pathname === '/api/ai/parse-requirement') {
+      return reply({
+        enterprise_type: '制造业',
+        employee_count: 120,
+        required_modules: ['财务', '库存'],
+        deployment_mode: '云部署',
+        license_count: null,
+        follow_up_questions: ['需要为多少位用户开通软件授权？'],
+      })
+    }
+    if (pathname === '/api/ai/match-products') {
+      return reply({
+        items: [{
+          product: { id: '34', name: '云序 ERP 专业版', version: 'v5.2', published: true, manufacturerName: '畅捷通' },
+          status: 'needs_confirmation',
+          checks: [{ value: '财务', status: 'met', detail: '支持财务核算' }],
+          sources: [{ title: '云序 ERP 专业版', reference: '产品手册', excerpt: '采购、库存、财务 · 云部署' }],
+        }],
+      })
+    }
+    if (pathname === '/api/products/34') {
+      return reply({ id: '34', name: '云序 ERP 专业版', version: 'v5.2', published: true, manufacturerName: '畅捷通' })
+    }
+    if (pathname === '/api/channel/v1/projects/workspace') {
+      const visible = projects.filter(p => !isVendor || p.stage !== 'requested')
+      const limit = Number(searchParams.get('limit')) || 20
+      return reply({
+        items: visible.slice(0, limit),
+        counts: { all: visible.length, mine: visible.filter(p => p.isTodo).length, partners: 0 },
+        stages: [],
+        next_cursor: null,
+      })
+    }
+    if (pathname === '/api/channel/v1/projects' && method === 'GET') {
+      const visible = projects.filter(p => !isVendor || p.stage !== 'requested')
+      return reply({ items: visible, next_cursor: null })
+    }
+    if (pathname === '/api/channel/v1/projects' && method === 'POST') {
+      const body = req.postDataJSON()
+      const created = {
+        id: '101',
+        title: body.title,
+        requirement: body.requirement,
+        customerName: '海川精密机械制造有限公司',
+        revision: 1,
+        stage: 'requested',
+        stageLabel: '待整理需求',
+        isTodo: true,
+        nextStep: '提交厂商询价',
+        actions: ['submitInquiry'],
+        timeline: [],
+      }
+      projects.push(created)
+      return reply(created, 201)
+    }
+    if (pathname === '/api/channel/v1/projects/101/inquiry-draft') {
+      if (method === 'GET') {
+        return drafts.has('101') ? reply(drafts.get('101')) : reply(null, 404, 'not_found')
+      }
+      const body = req.postDataJSON()
+      const saved = {
+        projectId: '101',
+        projectRevision: body.revision,
+        productId: body.productId,
+        summary: `员工人数：${body.requirement.employee_count}；授权席位：${body.requirement.license_count}`,
+      }
+      drafts.set('101', saved)
+      return reply(saved, 201)
+    }
+    if (pathname === '/api/channel/v1/projects/101/actions/submitInquiry') {
+      const body = req.postDataJSON()
+      const proj = projects[0]
+      proj.revision += 1
+      proj.stage = 'inquired'
+      proj.stageLabel = '待厂商报价'
+      proj.inquiry = { summary: body.payload.summary }
+      proj.product = '34'
+      proj.productName = '云序 ERP 专业版'
+      proj.actions = []
+      return reply(proj)
+    }
+    if (pathname === '/api/channel/v1/projects/101') {
+      const proj = projects[0]
+      if (!proj || (isVendor && proj.stage === 'requested')) return reply(null, 404, 'not_found')
+      return reply(proj)
+    }
+    return reply({ items: [], next_cursor: null })
+  })
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('partnerledger-api-session', JSON.stringify({ token: 'dealer-session', expiresAt: Date.now() + 60_000 }))
+  })
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/experience/dealer')
+  await page.goto('/login/dealer')
+
+  const accountBtn = page.getByRole('button', { name: '账号：test_dealer，天津助飞企业咨询管理有限公司' })
+  await expect(accountBtn).toBeVisible()
+  await expect(accountBtn.locator('img[src="/brand/zhufei-logo.png"]')).toBeVisible()
+
   const navigation = page.getByRole('navigation', { name: '工作台栏目' })
   const tab = navigation.getByRole('button', { name: 'AI 工作台' })
   await expect(tab.locator('svg')).toBeVisible()
   await tab.click()
   await expect(page.getByRole('button', { name: '语音输入' })).toBeVisible()
-  await page.getByRole('button', { name: '试试 ERP 询价示例' }).click()
+
+  const composer = page.getByRole('textbox', { name: '给渠道业务助手发消息' })
+  await composer.fill('制造企业员工 120 人，需要财务和库存模块，希望云部署。帮我准备询价草稿。')
+  await composer.press('Enter')
 
   const dialog = page.getByRole('dialog', { name: '审批采购询价工作流' })
   await expect(dialog).toBeVisible()
@@ -17,9 +149,7 @@ test('打包弹窗一次审批自动执行建项与询价，草稿阶段厂商�
   await expect(dialog.getByLabel('所需模块')).toHaveValue('财务、库存')
   await dialog.getByRole('button', { name: '不同意' }).click()
   await expect(page.getByText('已取消本次审批，未执行任何业务写入。')).toBeVisible()
-  await expect(page.getByText('审批已执行完成：已自动保存询价草稿，项目仍待询价。')).toHaveCount(0)
 
-  const composer = page.getByRole('textbox', { name: '给渠道业务助手发消息' })
   await composer.fill('制造企业员工 120 人，需要财务和库存模块，希望云部署。帮我准备询价草稿。')
   await composer.press('Enter')
   await expect(dialog).toBeVisible()
@@ -27,66 +157,29 @@ test('打包弹窗一次审批自动执行建项与询价，草稿阶段厂商�
   await dialog.getByRole('button', { name: '同意并自动执行' }).click()
   await expect(page.getByText('审批已执行完成：已自动保存询价草稿，项目仍待询价。')).toBeVisible()
   await expect(page.getByText(/授权席位：25/)).toBeVisible()
-  await page.getByText('查看厂商资料').click()
-  await expect(page.getByText('演示软件目录', { exact: false })).toBeVisible()
-
-  const readProject = page.getByRole('combobox', { name: '项目上下文' })
-  const project = await readProject.inputValue()
-  expect(project).toBeTruthy()
 
   const vendor = await context.newPage()
-  await vendor.goto('/experience/vendor?project=' + project)
-  await expect(vendor.getByText('当前身份无法查看此项目')).toBeVisible()
+  await vendor.addInitScript(() => {
+    sessionStorage.setItem('partnerledger-api-session', JSON.stringify({ token: 'vendor-session', expiresAt: Date.now() + 60_000 }))
+  })
+  await vendor.goto('/login/vendor?project=101')
+  await expect(vendor.getByRole('button', { name: '账号：test_vendor，畅捷通' })).toBeVisible()
+  await expect(vendor.getByText('项目暂不可访问')).toBeVisible()
 
   await composer.fill('把这份询价发送给厂商')
   await composer.press('Enter')
   const sendDialog = page.getByRole('dialog', { name: '审批发送厂商询价' })
   await expect(sendDialog).toBeVisible()
   await expect(sendDialog.getByText(/授权席位：25/)).toBeVisible()
-  await expect(vendor.getByText('当前身份无法查看此项目')).toBeVisible()
   await sendDialog.getByRole('button', { name: '同意并发送询价' }).click()
   await expect(page.getByText('审批已执行完成：询价已提交给软件厂商。')).toBeVisible()
-  await expect(vendor.getByRole('definition').filter({ hasText: /授权席位：25/ })).toBeVisible()
+
+  await vendor.reload()
+  await expect(vendor.getByText(/授权席位：25/)).toBeVisible()
 
   await composer.fill('帮我查一下当前项目进展')
   await composer.press('Enter')
-  await expect(page.getByText('这是「海川精工 · ERP 采购」的当前进展。')).toBeVisible()
-  await expect(page.getByRole('dialog')).not.toBeVisible()
-})
-
-test('多候选产品在弹窗内一次选定并自动执行，对客报价与拜访转商机技能一键跑通', async ({ page }) => {
-  await page.goto('/experience/dealer?view=requirement')
-  const composer = page.getByRole('textbox', { name: '给渠道业务助手发消息' })
-
-  await composer.fill('请帮我匹配财务和库存的产品，要求云部署')
-  await composer.press('Enter')
-  const matchDialog = page.getByRole('dialog', { name: '审批产品匹配条件' })
-  await expect(matchDialog).toBeVisible()
-  await matchDialog.getByRole('button', { name: '同意并匹配产品' }).click()
-  await expect(page.getByText('匹配完成，找到 1 款可进一步核对的产品。')).toBeVisible()
-  await expect(page.getByText('审批已执行完成：已自动保存询价草稿，项目仍待询价。')).toHaveCount(0)
-
-  await composer.fill('帮我准备询价草稿，要求云部署')
-  await composer.press('Enter')
-  const inquiryDialog = page.getByRole('dialog', { name: '审批采购询价工作流' })
-  await expect(inquiryDialog).toBeVisible()
-  await inquiryDialog.locator('label').filter({ hasText: '云序 OA 协作套件' }).click()
-  await inquiryDialog.getByRole('button', { name: '同意并自动执行' }).click()
-  await expect(page.getByText('询价草稿 · 云序 OA 协作套件')).toBeVisible()
-
-  await composer.fill('给财务共享中心项目按加价 25% 生成并发送对客报价')
-  await composer.press('Enter')
-  const quoteDialog = page.getByRole('dialog', { name: '审批编制并发送对客报价' })
-  await expect(quoteDialog).toBeVisible()
-  await quoteDialog.getByRole('button', { name: '同意并自动执行' }).click()
-  await expect(page.getByText(/对客报价已自动生成并发送给客户/)).toBeVisible()
-
-  await composer.fill('记一条拜访：今天回访确认了主项目，另外客户还需要把 ERP 对接 MES 排程接口')
-  await composer.press('Enter')
-  const visitDialog = page.getByRole('dialog', { name: '审批记拜访并沉淀团队商机' })
-  await expect(visitDialog).toBeVisible()
-  await visitDialog.getByRole('button', { name: '同意并自动执行' }).click()
-  await expect(page.getByText('拜访记录与团队附加商机已自动沉淀完成，主项目订单不受影响。')).toBeVisible()
+  await expect(page.getByText(/的当前进展。/)).toBeVisible()
 })
 
 test('Codex 声波录音胶囊支持实时波形展示、左键取消与蓝键一键转写直发', async ({ page }) => {
@@ -95,10 +188,8 @@ test('Codex 声波录音胶囊支持实时波形展示、左键取消与蓝键�
     sessionStorage.setItem('partnerledger-api-session', JSON.stringify({ token: 'demo-session', expiresAt: Date.now() + 60_000 }))
     navigator.mediaDevices.getUserMedia = async () => {
       const ctx = new AudioContext()
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.frequency.value = 260
-      gain.gain.value = 0.28
+      const osc = new OscillatorNode(ctx, { frequency: 260 })
+      const gain = new GainNode(ctx, { gain: 0.28 })
       const dest = ctx.createMediaStreamDestination()
       osc.connect(gain)
       gain.connect(dest)
@@ -116,10 +207,10 @@ test('Codex 声波录音胶囊支持实时波形展示、左键取消与蓝键�
     const url = new URL(route.request().url())
     const p = url.pathname
     if (p === '/api/user/profile') {
-      return route.fulfill({ json: { code: 200, message: 'success', data: { id: '1', username: 'test_dealer', organization: { id: '2', name: '测试代理商', kind: 'RESELLER' } } } })
+      return route.fulfill({ json: { code: 200, message: 'success', data: { id: '1', username: 'test_dealer', organization: dealerOrg } } })
     }
     if (p === '/api/org/current') {
-      return route.fulfill({ json: { code: 200, message: 'success', data: { id: '2', name: '测试代理商', kind: 'RESELLER' } } })
+      return route.fulfill({ json: { code: 200, message: 'success', data: dealerOrg } })
     }
     if (p === '/api/workspace/badges') {
       return route.fulfill({ json: { code: 200, message: 'success', data: { total: 0, pages: {}, items: [] } } })

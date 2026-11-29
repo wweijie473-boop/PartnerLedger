@@ -144,7 +144,6 @@ const {
   recording, transcribing, autoSending, waveformBars, voiceError,
   startVoice, finishVoice, sendVoice, cancelVoice,
 } = useVoiceInput({
-  demo: false,
   request: props.request,
   input,
   onReady: () => nextTick(() => composerInput.value?.focus()),

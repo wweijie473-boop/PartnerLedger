@@ -5,36 +5,28 @@ import 'element-plus/theme-chalk/el-overlay.css'
 import './ui/theme.css'
 import './style.css'
 import { entrances } from './entrances.js'
-import { demoCompanies } from './demoCompanies.js'
 import { reloadOnSessionChange } from './auth-session.js'
-import { demoWorkspace, retailDemoEnabled, retailDemoLocation } from './live/retailDemo.js'
 import { autogrow } from './ui/autogrow.js'
 
-window.addEventListener('pageshow', reloadOnSessionChange)
+try {
+  localStorage.removeItem('partnerledger.channel.demo.v1')
+  localStorage.removeItem('partnerledger-retail-demo-session-v1')
+} catch {}
 
-if (retailDemoEnabled && window.location.pathname.replace(/\/+$/, '') === demoWorkspace) {
-  const params = new URLSearchParams(location.search)
-  const role = params.get('role') === 'vendor' ? 'vendor' : 'dealer'
-  history.replaceState(null, '', retailDemoLocation(role, params.get('view')))
-}
+window.addEventListener('pageshow', reloadOnSessionChange)
 
 const path = window.location.pathname.replace(/\/+$/, '') || '/'
 const pages = {
   '/': ['软件渠道协作平台', () => import('./Portal.vue')],
   '/retail-store': ['厂商订购专区', () => import('./live/RetailStore.vue')],
   '/ui': ['UI 组件库', () => import('./UiGallery.vue')],
-  '/demo': ['双角色原型', () => import('./App.vue')],
   '/tables': ['表格工作台', () => import('./tables/TableStudio.vue')],
   '/login': ['登录', () => import('./LiveApp.vue')],
   '/register': ['注册', () => import('./LiveApp.vue'), { mode: 'register' }],
 }
-if (retailDemoEnabled) {
-  pages['/experience/retail-store'] = [demoCompanies.vendor + '演示订购', () => import('./live/RetailStore.vue'), { demo: true }]
-}
 for (const { role, label } of entrances) {
   pages['/login/' + role] = [label + '登录', () => import('./LiveApp.vue'), { role }]
   pages['/register/' + role] = [label + '注册', () => import('./LiveApp.vue'), { role, mode: 'register' }]
-  pages['/experience/' + role] = [label + '工作台 · 本地演示', () => import('./channel/Workspace.vue'), { role }]
 }
 const route = pages[path]
 const root = document.getElementById('app')

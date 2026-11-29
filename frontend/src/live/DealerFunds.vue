@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
 import { UiBadge, UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
 
-const props = defineProps({ view: String, state: Object, busy: Boolean, submit: Function, demo: Boolean })
+const props = defineProps({ view: String, state: Object, busy: Boolean, submit: Function })
 const emit = defineEmits(['navigate'])
 const vendor = props.view === 'vendor-finance'
 const vendorQueue = ref('transactions')
@@ -19,7 +19,7 @@ const allowanceRemaining = row => BigInt(row.limit_cents) - BigInt(row.pending_c
 const partners = computed(() => props.state.partners ?? [])
 const eligiblePartners = computed(() => draft.value?.kind === 'claims'
   ? partners.value.filter(row => allowanceRemaining(row) > 0n) : partners.value)
-const vendorQueues = computed(() => props.demo ? queues : { ...queues, allowances: '服务费额度' })
+const vendorQueues = { ...queues, allowances: '服务费额度' }
 const canClaim = computed(() => BigInt(props.state.totals.available_service_cents) > 0n)
 
 const records = computed(() => {
@@ -58,7 +58,7 @@ function chooseQueue(name) {
 
 function openAmountForm(kind) {
   formError.value = ''
-  const title = kind === 'topups' ? (props.demo ? '登记模拟汇款' : '提交预存入账申请') : '申请服务费报销'
+  const title = kind === 'topups' ? '提交预存入账申请' : '申请服务费报销'
   draft.value = { kind, title, reference: '', amount: '', partnerID: '' }
   if (eligiblePartners.value.length === 1) draft.value.partnerID = eligiblePartners.value[0].id
 }
@@ -93,21 +93,20 @@ async function send() {
   }
   const suffix = vendor ? form.kind + '/' + form.record.id + '/complete' : form.kind
   const payload = vendor ? { result_reference: form.reference } : form.kind === 'invoices'
-    ? { order_id: form.record.order_id, title: form.invoiceTitle } : { reference: form.reference, amount_cents: Number(cents),
-      ...(!props.demo ? { manufacturer_id: form.partnerID } : {}) }
-  if (await props.submit((props.demo ? '' : 'finance/') + suffix, payload, vendor ? '办理结果已登记。' : '申请已提交，等待厂商办理。')) draft.value = null
+    ? { order_id: form.record.order_id, title: form.invoiceTitle } : { reference: form.reference, amount_cents: Number(cents), manufacturer_id: form.partnerID }
+  if (await props.submit('finance/' + suffix, payload, vendor ? '办理结果已登记。' : '申请已提交，等待厂商办理。')) draft.value = null
 }
 </script>
 
 <template>
   <template v-if="section === 'overview'">
     <div class="metric-grid workspace-finance-metrics">
-      <UiMetricCard :label="demo ? '预存款余额' : '已入账预存款'" icon="quote" :value="money(state.totals.topup_balance_cents)" interactive @click="emit('navigate', 'funds-transactions')" />
+      <UiMetricCard label="已入账预存款" icon="quote" :value="money(state.totals.topup_balance_cents)" interactive @click="emit('navigate', 'funds-transactions')" />
       <UiMetricCard label="待结算佣金" icon="quote" :value="money(state.totals.pending_commission_cents)" interactive @click="emit('navigate', 'commission')" />
       <UiMetricCard label="已结算佣金" icon="check" :value="money(state.totals.settled_commission_cents)" interactive @click="emit('navigate', 'commission')" />
       <UiMetricCard label="可报销服务费" icon="request" :value="money(state.totals.available_service_cents)" interactive @click="emit('navigate', 'funds-claims')" />
     </div>
-    <UiCard title="财务办理" :description="demo ? '预存款、订单佣金和服务费分别记账。汇款、开票和报销均使用演示凭证。' : '预存款、订单佣金和服务费分别记账。厂商在完成线下办理后登记凭证。'">
+    <UiCard title="财务办理" description="预存款、订单佣金和服务费分别记账。厂商在完成线下办理后登记凭证。">
       <div class="operations-actions">
         <UiButton @click="emit('navigate', 'funds-transactions')">查看交易明细</UiButton>
         <UiButton @click="emit('navigate', 'funds-invoices')">查询订单开票</UiButton>
@@ -128,7 +127,7 @@ async function send() {
     </div>
     <UiCard v-if="draft" :title="draft.title">
       <form class="operations-form" @submit.prevent="send">
-        <label v-if="!demo && !vendor && !draft.record">办理厂商
+        <label v-if="!vendor && !draft.record">办理厂商
           <select v-model="draft.partnerID" required><option value="">选择厂商</option>
             <option v-for="item in eligiblePartners" :key="item.id" :value="item.id">
               {{ item.name }}{{ draft.kind === 'claims' ? ' · 可申请 ' + money(allowanceRemaining(item)) : '' }}
@@ -136,7 +135,7 @@ async function send() {
           </select>
         </label>
         <label v-if="!vendor && draft.kind === 'invoices'">开票抬头<input v-model.trim="draft.invoiceTitle" maxlength="80" required></label>
-        <label v-else-if="draft.kind !== 'allowances'">{{ vendor ? '办理凭证编号' : draft.kind === 'topups' ? (demo ? '模拟汇款凭证号' : '汇款凭证号') : '服务费发票号' }}<input v-model.trim="draft.reference" maxlength="80" required></label>
+        <label v-else-if="draft.kind !== 'allowances'">{{ vendor ? '办理凭证编号' : draft.kind === 'topups' ? '汇款凭证号' : '服务费发票号' }}<input v-model.trim="draft.reference" maxlength="80" required></label>
         <label v-if="draft.kind === 'allowances' || (!vendor && !draft.record)">金额（元）<input v-model.trim="draft.amount" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" maxlength="10" placeholder="0.00" required></label>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         <div class="operations-actions"><UiButton type="submit" variant="primary" :loading="busy">{{ draft.kind === 'allowances' ? '保存额度' : vendor ? '确认办理' : '提交申请' }}</UiButton><UiButton :disabled="busy" @click="draft = null">取消</UiButton></div>
@@ -156,7 +155,7 @@ async function send() {
         <h2 id="fund-records">{{ vendor ? queues[section] : typeNames[section] }}</h2>
         <div class="workspace-record-controls">
           <input v-model="query" type="search" aria-label="查询财务记录" placeholder="订单号、凭证、名称或状态">
-          <UiButton v-if="!vendor && section === 'transactions' && (demo || partners.length)" variant="primary" :disabled="busy" @click="openAmountForm('topups')">{{ demo ? '登记模拟汇款' : '提交预存入账申请' }}</UiButton>
+          <UiButton v-if="!vendor && section === 'transactions' && partners.length" variant="primary" :disabled="busy" @click="openAmountForm('topups')">提交预存入账申请</UiButton>
           <UiButton v-if="!vendor && section === 'claims'" variant="primary" :disabled="busy || !canClaim" @click="openAmountForm('claims')">申请服务费报销</UiButton>
         </div>
       </header>
