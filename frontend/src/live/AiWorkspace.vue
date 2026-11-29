@@ -378,8 +378,8 @@ function onEnter(event) {
 
       <div ref="log" class="ai-log" :class="{ 'is-empty': !turns.length }" role="log" aria-label="AI 对话记录" @scroll="onLogScroll">
         <div v-if="!turns.length" class="ai-empty-hero">
-          <div class="ai-hero-emblem" aria-hidden="true">
-            <AiBrandMark :size="48" />
+          <div class="ai-hero-emblem">
+            <AiBrandMark :size="48" interactive />
           </div>
           <h2 class="ai-empty-title">今天想推进哪项业务？</h2>
           <p class="ai-empty-sub">自由提问分析客户与经营台账，支持拖拽上传需求文档/图片，一键打包审批执行。</p>

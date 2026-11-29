@@ -367,6 +367,14 @@ test('支持智能晨报待办、附件上传解析、销售顾问 RBAC 权限�
   await expect(page.getByText('今日优先待办建议')).toBeVisible()
   await expect(page.getByText('1 个客户协作项目待跟进办理')).toBeVisible()
 
+  const emblemBtn = page.getByRole('button', { name: '渠智链 AI 标志' })
+  await expect(emblemBtn).toBeVisible()
+  await emblemBtn.click()
+  await expect(emblemBtn.locator('.ai-emblem-rotor')).toHaveAttribute('style', /rotate\(120deg\)/)
+  await page.waitForTimeout(300)
+  await emblemBtn.click()
+  await expect(emblemBtn.locator('.ai-emblem-rotor')).toHaveAttribute('style', /rotate\(240deg\)/)
+
   await page.locator('input.ai-hidden-file').setInputFiles({
     name: '滨海智造采购需求.txt',
     mimeType: 'text/plain',

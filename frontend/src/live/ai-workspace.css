@@ -478,10 +478,53 @@ main.workspace-content:has(.ai-codex-shell) :is(.live-links, .demo-footer) {
 .ai-hero-emblem {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
+}
+
+.ai-hero-emblem-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   color: var(--cx-ink-secondary);
-  opacity: 0.85;
+  opacity: 0.86;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.18s ease, opacity 0.18s ease, transform 0.12s ease;
+}
+
+.ai-hero-emblem-btn:hover {
+  color: var(--cx-ink);
+  opacity: 1;
+  transform: scale(1.04);
+}
+
+.ai-hero-emblem-btn:active {
+  transform: scale(0.95);
+}
+
+.ai-hero-emblem-btn:focus-visible {
+  outline: 2px solid var(--cx-accent);
+  outline-offset: 4px;
+}
+
+.ai-emblem-rotor {
+  display: inline-grid;
+  place-items: center;
+  will-change: transform;
+  transition: transform 0.62s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.ai-emblem-pop {
+  display: inline-grid;
+  place-items: center;
+  will-change: transform;
 }
 
 .ai-brand .pl-ai-brand-mark {
