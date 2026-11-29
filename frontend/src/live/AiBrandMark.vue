@@ -18,22 +18,22 @@ let popAnim = null
 function triggerSpin() {
   if (!props.interactive) return
   const now = performance.now()
-  const rapid = now - lastClickAt < 260
+  const rapid = now - lastClickAt < 320
   lastClickAt = now
-  // Keep every step a multiple of 120deg so the 3-fold hexagonal mark always settles upright
-  angle.value += rapid ? 240 : 120
+  // 840deg (2.33 turns = 7 * 120deg) per single click; 1080deg (3 full turns) on rapid clicks
+  angle.value += rapid ? 1080 : 840
 
   if (popRef.value?.animate) {
     popAnim?.cancel()
     popAnim = popRef.value.animate(
       [
-        { transform: 'scale(0.93)' },
-        { transform: 'scale(1.14)', offset: 0.4 },
-        { transform: 'scale(0.985)', offset: 0.78 },
+        { transform: 'scale(0.92)' },
+        { transform: 'scale(1.15)', offset: 0.36 },
+        { transform: 'scale(0.985)', offset: 0.8 },
         { transform: 'scale(1)' },
       ],
       {
-        duration: 480,
+        duration: 560,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     )

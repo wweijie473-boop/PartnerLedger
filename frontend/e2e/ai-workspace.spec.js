@@ -370,10 +370,10 @@ test('支持智能晨报待办、附件上传解析、销售顾问 RBAC 权限�
   const emblemBtn = page.getByRole('button', { name: '渠智链 AI 标志' })
   await expect(emblemBtn).toBeVisible()
   await emblemBtn.click()
-  await expect(emblemBtn.locator('.ai-emblem-rotor')).toHaveAttribute('style', /rotate\(120deg\)/)
-  await page.waitForTimeout(300)
+  await expect(emblemBtn.locator('.ai-emblem-rotor')).toHaveAttribute('style', /rotate\(840deg\)/)
+  await page.waitForTimeout(350)
   await emblemBtn.click()
-  await expect(emblemBtn.locator('.ai-emblem-rotor')).toHaveAttribute('style', /rotate\(240deg\)/)
+  await expect(emblemBtn.locator('.ai-emblem-rotor')).toHaveAttribute('style', /rotate\(1680deg\)/)
 
   await page.locator('input.ai-hidden-file').setInputFiles({
     name: '滨海智造采购需求.txt',
