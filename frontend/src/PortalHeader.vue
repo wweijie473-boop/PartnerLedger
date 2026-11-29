@@ -4,6 +4,7 @@ import { UiIcon } from './ui'
 import WorkspaceAccount from './WorkspaceAccount.vue'
 import { requestApi } from './api.js'
 import { accountPath, currentSession } from './auth-session.js'
+import { organizationLogo } from './entrances.js'
 import { organizationRole } from './live/entrances.js'
 import { portalMenus, searchPortal } from './portal-navigation.js'
 import './portal-header.css'
@@ -16,7 +17,7 @@ const active = ref('')
 const pinned = ref(false)
 const normalizedQuery = computed(() => query.value.normalize('NFKC').trim())
 const role = computed(() => props.workspaceRole || organizationRole(props.account, props.account?.organization))
-const accountLogo = computed(() => role.value === 'dealer' && props.account?.organization?.name?.includes('助飞') ? '/brand/zhufei-logo.png' : '')
+const accountLogo = computed(() => organizationLogo(props.account?.organization?.name, role.value))
 const shortcuts = computed(() => searchPortal(normalizedQuery.value, role.value))
 const remote = ref([])
 const searching = ref(false)

@@ -56,6 +56,9 @@ for (const width of [1440, 390]) {
       if (role === 'dealer') {
         await expect(page.locator('.workspace-avatar-logo img[src="/brand/zhufei-logo.png"]')).toBeVisible()
       }
+      if (role === 'vendor') {
+        await expect(page.locator('.workspace-avatar-logo img[src="/brand/chanjet-logo.png"]')).toBeVisible()
+      }
       const trigger = page.getByRole('button', { name: '全部功能' })
       const directory = page.getByRole('navigation', { name: '全部工作台功能' })
       await trigger.press('Enter')

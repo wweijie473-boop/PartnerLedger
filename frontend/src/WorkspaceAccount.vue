@@ -1,20 +1,30 @@
 <script setup>
+import { computed } from 'vue'
 import { UiIcon } from './ui/index.js'
 
-defineProps({
+const props = defineProps({
   label: { type: String, required: true },
   organization: { type: String, required: true },
   href: { type: String, default: '' },
   logo: { type: String, default: '' },
 })
+
+const isWordmark = computed(() => props.logo.includes('chanjet'))
+const isZhufei = computed(() => props.logo.includes('zhufei'))
 </script>
 
 <template>
   <component :is="href ? 'a' : 'button'" class="workspace-account" :href="href || undefined"
     :type="href ? undefined : 'button'" :aria-label="'账号：' + label + '，' + organization"
     :title="label + ' · ' + organization">
-    <span v-if="logo" class="workspace-avatar workspace-avatar-logo" aria-hidden="true">
-      <img :src="logo" width="22" height="22" alt="" />
+    <span
+      v-if="logo"
+      class="workspace-avatar workspace-avatar-logo"
+      :class="{ 'is-wordmark': isWordmark, 'is-zhufei': isZhufei }"
+      aria-hidden="true"
+    >
+      <img v-if="isWordmark" :src="logo" height="20" alt="" />
+      <img v-else :src="logo" width="22" height="22" alt="" />
     </span>
     <span v-else class="workspace-avatar" aria-hidden="true">{{ [...organization][0] ?? '渠' }}</span>
     <span class="workspace-account-text">
@@ -60,9 +70,23 @@ defineProps({
   background: #fff;
 }
 .workspace-avatar-logo img {
+  display: block;
   object-fit: contain;
+}
+.workspace-avatar-logo.is-zhufei img {
   /* Account for the artwork's uneven white margins. */
   transform: translate(9.2%, 3.4%);
+}
+.workspace-avatar-logo.is-wordmark {
+  width: auto;
+  height: 26px;
+  padding: 2px 5px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+}
+.workspace-avatar-logo.is-wordmark img {
+  width: auto;
+  height: 20px;
 }
 .workspace-account-text { min-width: 0; max-width: clamp(84px, 13vw, 136px); }
 .workspace-account-text > * {

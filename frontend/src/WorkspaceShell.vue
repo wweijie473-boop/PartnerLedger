@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import PortalHeader from './PortalHeader.vue'
 import WorkspaceAccount from './WorkspaceAccount.vue'
+import { organizationLogo } from './entrances.js'
 import { groupWorkspacePages } from './workspaceNavigation.js'
 import { UiIcon } from './ui/index.js'
 import { vPageFade } from './ui/pageFade.js'
@@ -29,7 +30,7 @@ const groupBadge = group => {
   }, 0)
   return sum > 0 ? (sum > 99 ? '99+' : String(sum)) : ''
 }
-const dealerLogo = computed(() => props.role === 'dealer' && props.organization.includes('助飞') ? '/brand/zhufei-logo.png' : '')
+const accountLogo = computed(() => organizationLogo(props.organization, props.role))
 const groups = computed(() => groupWorkspacePages(props.nav, props.role))
 const currentPage = computed(() => props.nav.find(page => page.id === props.view))
 const currentGroup = computed(() => groups.value.find(group => group.id === (currentPage.value?.group || props.view)))
@@ -86,7 +87,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
     <a href="#workspace-content" class="skip-link">跳转到主要内容</a>
     <PortalHeader :workspace-role="role">
       <template #account>
-        <WorkspaceAccount :label="accountLabel" :organization="organization" :logo="dealerLogo" @click="emit('account')" />
+        <WorkspaceAccount :label="accountLabel" :organization="organization" :logo="accountLogo" @click="emit('account')" />
       </template>
       <template #secondary>
         <div class="workspace-subbar">
