@@ -4,6 +4,7 @@ import 'element-plus/theme-chalk/el-dialog.css'
 import 'element-plus/theme-chalk/el-overlay.css'
 import './ui/theme.css'
 import './style.css'
+import './ui/carbon.css'
 import { entrances } from './entrances.js'
 import { reloadOnSessionChange } from './auth-session.js'
 import { autogrow } from './ui/autogrow.js'
@@ -31,6 +32,7 @@ for (const { role, label } of entrances) {
 const route = pages[path]
 const root = document.getElementById('app')
 root.classList.toggle('inner-page', path !== '/')
+root.classList.toggle('carbon-ui', !route || ['/retail-store', '/tables', '/ui'].includes(path))
 
 function mount(component, props) {
   createApp(component, props).directive('autogrow', autogrow).mount(root)

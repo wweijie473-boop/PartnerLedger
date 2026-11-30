@@ -10,10 +10,6 @@
 .operations-check { display:flex; align-items:center; gap:6px; margin-bottom:14px; }
 .dealer-operations .operations-check input { width:auto; }
 .operations-form textarea { min-height:80px; }
-.operations-table { overflow:auto; }
-.operations-table table { min-width:560px; width:100%; border-collapse:collapse; text-align:left; }
-.operations-table th,.operations-table td { padding:10px 12px; border-bottom:1px solid var(--ui-border); }
-.operations-table th { background:var(--ui-surface-hover); font-weight:600; }
 .operations-meta { display:block; color:var(--ui-ink-muted); font-size:13px; }
 .operations-list { display:grid; gap:12px; }
 .operations-thread { padding-left:18px; overflow-wrap:anywhere; }

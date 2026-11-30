@@ -528,10 +528,10 @@ test('SSE 单跳流式打字机逐字渲染、实时工具状态更新与 propos
 test('Codex 主题切换持久化且富文本渲染安全转义并支持标题、列表与表格', () => {
   const storage = memoryStorage()
   const t1 = useAiTheme(storage)
-  assert.equal(t1.theme.value, 'dark')
-  t1.toggleTheme()
   assert.equal(t1.theme.value, 'light')
-  assert.equal(useAiTheme(storage).theme.value, 'light')
+  t1.toggleTheme()
+  assert.equal(t1.theme.value, 'dark')
+  assert.equal(useAiTheme(storage).theme.value, 'dark')
 
   const html = formatBubbleHtml('## 客户盘点\n- **海川精工** `<script>`\n1. 首期续签\n\n| 客户 | 状态 |\n| --- | --- |\n| 海川 | 正常 |')
   assert.match(html, /class="ai-md-h">客户盘点/)

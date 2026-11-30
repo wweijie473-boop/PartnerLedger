@@ -3,7 +3,7 @@ import { ref } from 'vue'
 const THEME_STORAGE_KEY = 'partnerledger-ai-theme'
 
 export function useAiTheme(storage = globalThis.window?.localStorage) {
-  let initial = 'dark'
+  let initial = 'light'
   try {
     const saved = storage?.getItem(THEME_STORAGE_KEY)
     if (saved === 'light' || saved === 'dark') initial = saved

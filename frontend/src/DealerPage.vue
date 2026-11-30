@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watchEffect } from 'vue'
 import { createHttpProjectRepository } from './channel/httpProjects.js'
-import ProjectList from './channel/ProjectList.vue'
+import CarbonProjectList from './live/CarbonProjectList.vue'
 import { formatCents, lineCents, quoteCents } from './channel/quoteMoney.js'
 import { UiButton, UiState } from './ui/index.js'
 
@@ -61,7 +61,7 @@ const endpoints = [
     <label class="dealer-search">查找项目 <input v-model="search" placeholder="项目名称、客户或编号" type="search"></label>
     <UiState v-if="loading" state="loading" title="正在读取本组织的项目" />
     <UiState v-else-if="error" state="error" title="读取失败" :description="error"><UiButton @click="retry++">重试</UiButton></UiState>
-    <ProjectList v-else-if="rows.length && view !== 'finance'" :projects="rows" show-customer @open="project => emit('project', project.id)" />
+    <CarbonProjectList v-else-if="rows.length && view !== 'finance'" :projects="rows" show-customer @open="project => emit('project', project.id)" />
     <div v-else-if="rows.length" class="table-scroll">
       <table class="workspace-record-table" role="table">
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">项目 / 客户</th><th scope="col" role="columnheader">当前阶段</th><th scope="col" role="columnheader">渠道采购额</th><th scope="col" role="columnheader">对客销售额</th></tr></thead>

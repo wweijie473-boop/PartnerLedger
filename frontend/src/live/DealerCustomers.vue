@@ -84,12 +84,14 @@ async function save() {
       <UiButton @click="emit('navigate', 'assisted')">去代客下单</UiButton>
     </div>
     <p v-if="!invite && inviteError" class="form-error" role="alert">{{ inviteError }}</p>
-    <div v-if="rows.length" class="operations-table">
-      <table><thead><tr><th scope="col">企业</th><th scope="col">联系人</th><th scope="col">服务备注</th><th scope="col">操作</th></tr></thead>
-        <tbody><tr v-for="row in rows" :key="row.id">
-          <td>{{ row.name }}<small class="operations-meta">{{ row.linked ? '已关联' : row.prospect ? '潜在客户' : '直购客户' }}</small></td>
-          <td>{{ row.contact || '—' }}</td><td>{{ row.note || '—' }}</td>
-          <td>
+    <div v-if="rows.length" class="table-scroll">
+      <table class="workspace-record-table" role="table" aria-label="客户档案">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">企业</th><th scope="col" role="columnheader">联系人</th><th scope="col" role="columnheader">服务备注</th><th scope="col" role="columnheader">操作</th></tr></thead>
+        <tbody role="rowgroup"><tr v-for="row in rows" :key="row.id" role="row">
+          <td role="cell">{{ row.name }}<small class="operations-meta">{{ row.linked ? '已关联' : row.prospect ? '潜在客户' : '直购客户' }}</small></td>
+          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">联系人</span>{{ row.contact || '—' }}</td>
+          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">服务备注</span>{{ row.note || '—' }}</td>
+          <td class="workspace-record-action" role="cell">
             <UiButton compact variant="text" :disabled="busy" @click="draft = { ...row }">编辑</UiButton>
             <UiButton v-if="!row.linked && !row.prospect && request" compact variant="text" :loading="inviteBusy" @click="generateInvite(false)">邀请绑定</UiButton>
           </td>

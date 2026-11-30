@@ -406,7 +406,7 @@ function openOpportunity(id = '', projectId = '') {
 </script>
 
 <template>
-  <main v-if="!session" class="access-page">
+  <main v-if="!session" class="access-page carbon-ui">
     <header class="access-header">
       <a class="access-brand" href="/">
         <img class="brand-mark" src="/brand/partnerledger-logo.png" width="30" height="30" alt="" />
@@ -450,7 +450,7 @@ function openOpportunity(id = '', projectId = '') {
     </section>
   </main>
 
-  <main v-else-if="!user || !organization" class="login-screen live-login">
+  <main v-else-if="!user || !organization" class="login-screen live-login carbon-ui">
     <UiCard>
       <UiState v-if="identityError" state="error" title="暂时无法加载账号信息" :description="identityError">
         <UiButton @click="loadIdentity">重试</UiButton>
@@ -462,6 +462,7 @@ function openOpportunity(id = '', projectId = '') {
   </main>
 
   <WorkspaceShell v-else :role="entry" :nav="navigation" :view="view" :organization="organization.name"
+    :class="{ 'carbon-ui': view !== 'overview' && currentPage?.group !== 'ai' }"
     :account-label="user.username" environment="正式工作台" :badges="badgeState.pages" @navigate="navigate" @account="navigate('account')">
     <div v-if="liveToast" class="live-sse-toast" role="status" aria-live="polite">
       <span class="live-sse-dot" aria-hidden="true" />

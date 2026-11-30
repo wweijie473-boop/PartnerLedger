@@ -142,10 +142,13 @@ async function send() {
       </form>
     </UiCard>
     <UiCard v-if="section === 'allowances'" title="合作代理商额度" description="每个代理商的额度单独计算，已提交的申请会占用额度。">
-      <div v-if="partners.length" class="operations-table">
-        <table><thead><tr><th scope="col">代理商</th><th scope="col">额度</th><th scope="col">剩余可申请</th><th scope="col">办理</th></tr></thead>
-          <tbody><tr v-for="row in partners" :key="row.id"><td>{{ row.name }}</td><td>{{ money(row.limit_cents) }}</td>
-            <td>{{ money(allowanceRemaining(row)) }}</td><td><UiButton compact :disabled="busy" @click="editAllowance(row)">设置额度</UiButton></td></tr></tbody>
+      <div v-if="partners.length" class="table-scroll">
+        <table class="workspace-record-table" role="table" aria-label="合作代理商额度">
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">代理商</th><th scope="col" role="columnheader">额度</th><th scope="col" role="columnheader">剩余可申请</th><th scope="col" role="columnheader">办理</th></tr></thead>
+          <tbody role="rowgroup"><tr v-for="row in partners" :key="row.id" role="row"><td role="cell">{{ row.name }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">额度</span>{{ money(row.limit_cents) }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">剩余可申请</span>{{ money(allowanceRemaining(row)) }}</td>
+            <td class="workspace-record-action" role="cell"><UiButton compact :disabled="busy" @click="editAllowance(row)">设置额度</UiButton></td></tr></tbody>
         </table>
       </div>
       <UiState v-else title="暂无有直购订单的合作代理商" />

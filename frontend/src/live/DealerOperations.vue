@@ -100,11 +100,15 @@ onUnmounted(() => {
     <DealerRenewals v-else-if="view === 'renewals'" :rows="state.renewals" :busy="busy" :submit="submit" />
     <UiCard v-else-if="view === 'application-queue'" title="财务申请记录">
       <label class="operations-check"><input v-model="pendingOnly" type="checkbox"> 仅看待处理申请</label>
-      <div v-if="applications.length" class="operations-table">
-        <table><thead><tr><th scope="col">申请类型</th><th scope="col">订单或凭证</th><th scope="col">提交时间</th><th scope="col">状态</th><th scope="col">详情</th></tr></thead>
-          <tbody><tr v-for="item in applications" :key="item.id"><td>{{ item.type }}<small v-if="item.partner" class="operations-meta">{{ item.partner }}</small></td><td>{{ item.reference }}</td>
-            <td>{{ new Date(item.created_at).toLocaleDateString('zh-CN') }}</td><td>{{ item.state }}</td>
-            <td><UiButton variant="text" compact @click="emit('navigate', item.target)">查看明细</UiButton></td>
+      <div v-if="applications.length" class="table-scroll">
+        <table class="workspace-record-table" role="table" aria-label="财务申请记录">
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">申请类型</th><th scope="col" role="columnheader">订单或凭证</th><th scope="col" role="columnheader">提交时间</th><th scope="col" role="columnheader">状态</th><th scope="col" role="columnheader">详情</th></tr></thead>
+          <tbody role="rowgroup"><tr v-for="item in applications" :key="item.id" role="row">
+            <td role="cell">{{ item.type }}<small v-if="item.partner" class="operations-meta">{{ item.partner }}</small></td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">订单或凭证</span>{{ item.reference }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">提交时间</span>{{ new Date(item.created_at).toLocaleDateString('zh-CN') }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span>{{ item.state }}</td>
+            <td class="workspace-record-action" role="cell"><UiButton variant="text" compact @click="emit('navigate', item.target)">查看明细</UiButton></td>
           </tr></tbody>
         </table>
       </div>
