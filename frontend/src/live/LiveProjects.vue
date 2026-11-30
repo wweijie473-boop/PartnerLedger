@@ -6,6 +6,7 @@ import ProjectDetail from '../channel/ProjectDetail.vue'
 import ProjectFilters from '../channel/ProjectFilters.vue'
 import ProjectList from '../channel/ProjectList.vue'
 import ProjectPriority from '../channel/ProjectPriority.vue'
+import CarbonProjectList from './CarbonProjectList.vue'
 import ProjectRelatedOpportunities from './ProjectRelatedOpportunities.vue'
 import ChannelAction from '../channel/ChannelAction.vue'
 import { actionLabels, projectScopeLabels } from '../channel/domain.js'
@@ -14,6 +15,7 @@ import { createProjectWriteJournal } from './projectWrites.js'
 import { useProjectWorkspace } from './useProjectWorkspace.js'
 import { vPageFade } from '../ui/pageFade.js'
 import '../channel/workspace.css'
+import './carbon-projects.css'
 
 const props = defineProps({ request: Function, role: String, organizationId: String, userId: String, overview: Boolean })
 const emit = defineEmits(['capture-opportunity', 'open-opportunity', 'open-project', 'open-list', 'prepare-inquiry'])
@@ -27,6 +29,9 @@ const inquiryDraft = ref(null)
 const record = ref(null)
 const projectParams = () => new URLSearchParams(location.search)
 const selected = ref(props.overview ? '' : projectParams().get('project') || '')
+const canPreview = props.role === 'dealer' && !props.overview
+const previewFromUrl = () => canPreview && projectParams().get('layout') === 'carbon'
+const carbonPreview = ref(previewFromUrl())
 const detailError = ref(null)
 const detailLoading = ref(false)
 const relatedRevision = ref(0)
@@ -89,6 +94,13 @@ function chooseScope(value) {
   history.replaceState(null, '', url)
   loadPage([''])
 }
+function switchLayout() {
+  const url = new URL(location.href)
+  if (carbonPreview.value) url.searchParams.delete('layout')
+  else url.searchParams.set('layout', 'carbon')
+  history.replaceState(history.state, '', url)
+  carbonPreview.value = previewFromUrl()
+}
 function clearFilters() {
   restoreWorkspaceFilters(null)
 }
@@ -106,6 +118,7 @@ function syncProjectFromHistory() {
   const id = projectParams().get('project') || ''
   const scopeChanged = scope.value !== listScope()
   scope.value = listScope()
+  carbonPreview.value = previewFromUrl()
   if (id === selected.value && !scopeChanged) return
   if (!pending.value) {
     actionRequest?.abort()
@@ -324,7 +337,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section v-page-fade.changes="selected">
+  <section v-page-fade.changes="selected" :class="{ 'carbon-projects': carbonPreview && !selected }">
     <header v-if="overview || !selected" class="page-heading">
       <slot v-if="overview" name="heading" />
       <div v-else-if="!selected">
@@ -332,6 +345,9 @@ onUnmounted(() => {
         <p class="muted">需求、询价和补充资料按同一项目流转。</p>
       </div>
       <div class="workspace-actions live-project-actions">
+        <UiButton v-if="canPreview" class="project-layout-toggle" @click="switchLayout">
+          {{ carbonPreview ? '返回原版' : '试用 Carbon 界面' }}
+        </UiButton>
         <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
         <UiButton v-if="!selected && !loading && role !== 'vendor'" icon="add" variant="primary"
           @click="overview ? emit('open-list', 'all', true) : openAction('create')">建立项目</UiButton>
@@ -376,7 +392,10 @@ onUnmounted(() => {
           @scope="chooseScope" @keyword="changeKeyword" @stage="changeStage" />
         <UiState v-if="loading" state="loading" title="正在读取项目" />
         <UiState v-else-if="loadError" state="error" title="项目列表暂不可用" :description="loadError"><UiButton @click="refreshProgress">重新载入</UiButton></UiState>
-        <ProjectList v-else-if="rows.length" :projects="rows" :show-customer="role === 'dealer'" @open="openProject" />
+        <template v-else-if="rows.length">
+          <CarbonProjectList v-if="carbonPreview" :projects="rows" @open="openProject" />
+          <ProjectList v-else :projects="rows" :show-customer="role === 'dealer'" @open="openProject" />
+        </template>
         <UiState v-else :title="cursors.length > 1 ? '本页暂无项目' : keyword || stage ? '暂无符合条件的项目' : scope === 'mine' ? '暂无待你处理的项目' : scope === 'partners' ? '暂无等待协作方处理的项目' : '暂无协作项目'">
           <UiButton v-if="keyword || stage" variant="text" @click="clearFilters">清除筛选</UiButton>
           <UiButton v-else-if="scope !== 'all'" variant="text" @click="chooseScope('all')">查看全部项目</UiButton>
