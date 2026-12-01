@@ -31,9 +31,10 @@ const user = ref(null)
 const organization = ref(null)
 const username = ref('')
 const password = ref('')
+const confirmPassword = ref('')
 const organizationName = ref('')
 const showPassword = ref(false)
-const registrationErrors = reactive({ organizationName: '', username: '', password: '' })
+const registrationErrors = reactive({ organizationName: '', username: '', password: '', confirmPassword: '' })
 const signupUsernamePattern = /^[\p{L}\p{N}][\p{L}\p{N}_.-]{1,63}$/u
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 let typingAnimation
@@ -331,6 +332,7 @@ async function signUp(event) {
   registrationErrors.password = ''
   if (Array.from(password.value).length < 8) registrationErrors.password = '密码至少需要 8 个字符。'
   else if (new TextEncoder().encode(password.value).length > 72) registrationErrors.password = '密码太长，请缩短后再试。'
+  registrationErrors.confirmPassword = password.value === confirmPassword.value ? '' : '两次输入的密码不一致。'
   if (Object.values(registrationErrors).some(Boolean)) {
     await nextTick()
     form.querySelector('[aria-invalid="true"]')?.focus()
@@ -348,6 +350,7 @@ async function signUp(event) {
       },
     })
     password.value = ''
+    confirmPassword.value = ''
     showPassword.value = false
     mode.value = 'login'
     history.replaceState(null, '', identityLink('login'))
@@ -449,9 +452,14 @@ function openOpportunity(id = '', projectId = '') {
           <UiField label="密码" :hint="isRegister ? '至少 8 个字符，支持粘贴。' : ''" :error="registrationErrors.password" required v-slot="{ control }">
             <div class="access-password-control">
               <input v-bind="control" v-model="password" :type="showPassword ? 'text' : 'password'" :autocomplete="isRegister ? 'new-password' : 'current-password'"
-                autocapitalize="none" autocorrect="off" spellcheck="false" :readonly="signingIn" required @input="registrationErrors.password = ''" />
+                autocapitalize="none" autocorrect="off" spellcheck="false" :readonly="signingIn" required
+                @input="registrationErrors.password = ''; registrationErrors.confirmPassword = ''" />
               <UiButton :aria-controls="control.id" @click="showPassword = !showPassword">{{ showPassword ? '隐藏密码' : '显示密码' }}</UiButton>
             </div>
+          </UiField>
+          <UiField v-if="isRegister" label="确认密码" :error="registrationErrors.confirmPassword" required v-slot="{ control }">
+            <input v-bind="control" v-model="confirmPassword" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off"
+              spellcheck="false" :readonly="signingIn" required @input="registrationErrors.confirmPassword = ''" />
           </UiField>
           <p v-if="loginError" class="form-error" role="alert">{{ loginError }}</p>
           <p v-if="accessNotice" class="access-notice" role="status">{{ accessNotice }}</p>
