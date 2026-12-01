@@ -83,7 +83,7 @@ function submit() {
   <form class="form-grid ch-form" @submit.prevent="submit">
     <template v-if="action === 'create'">
       <UiField label="项目名称" required v-slot="{ control }"><input v-bind="control" v-model="form.title" required maxlength="100" placeholder="例如：生产基地 ERP 升级" /></UiField>
-      <UiField v-if="role === 'dealer'" label="已关联客户组织" hint="当前演示代理商已获此客户授权，可代录需求并交由其确认报价。" v-slot="{ control }"><input v-bind="control" :value="form.customerName" readonly /></UiField>
+      <UiField v-if="role === 'dealer'" label="已关联客户组织" hint="代理商可为已授权的客户录入需求，并交由客户确认报价。" v-slot="{ control }"><input v-bind="control" :value="form.customerName" readonly /></UiField>
       <UiField label="业务需求" required v-slot="{ control }"><textarea v-autogrow v-bind="control" v-model="form.requirement" required maxlength="2000" rows="5" placeholder="描述业务场景、所需模块、预计授权数和部署方式。" /></UiField>
       <UiField label="目标日期（选填）" v-slot="{ control }"><input v-bind="control" v-model="form.dueDate" type="date" /></UiField>
     </template>

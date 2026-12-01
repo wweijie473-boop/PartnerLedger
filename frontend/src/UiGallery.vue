@@ -76,7 +76,7 @@ function colorValue(token) {
       </UiCard>
 
       <UiCard id="cards" title="卡片" description="统计卡适合总览，内容卡适合产品详情和业务区块。">
-        <UiProjectProgress role="dealer" stage="inquired" label="待厂商回复 · 组件示例" />
+        <UiProjectProgress role="dealer" stage="inquired" label="待厂商回复" />
         <div class="gallery-metrics">
           <UiMetricCard label="询价记录" :value="16" description="已提交的需求" icon="request" tone="brand" />
           <UiMetricCard label="待确认报价" :value="4" description="等待经销商确认" icon="quote" tone="warning" />
