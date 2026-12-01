@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { requestApi } from '../api.js'
-import { UiBadge, UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
+import { UiBadge, UiButton, UiCard, UiField, UiMetricCard, UiState } from '../ui/index.js'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
 import {
   clearRetailCheckout, customerOrderLink, readRetailCatalog, readRetailCheckout,
@@ -104,7 +104,10 @@ async function load() {
       if (!selected.value) product.value = catalog[0]?.product_id ?? ''
     } else {
       offers.value = await readRetailCatalog(read, api + '/offers')
-      maker.value = makers.value[0]?.[0] ?? ''
+      if (promotion && !makers.value.some(([id]) => id === maker.value)) {
+        maker.value = makers.value[0]?.[0] ?? ''
+        clearPromotionCode()
+      }
       if (assisted) customers.value = (await read('/api/channel/v1/organization-links')).items
     }
   } catch (cause) {
@@ -144,6 +147,10 @@ async function run(task) {
   error.value = ''
   try { await task() } catch (cause) { if (!controller.signal.aborted) error.value = cause.message }
   finally { busy.value = false }
+}
+function clearPromotionCode() {
+  href.value = ''
+  qr.value = ''
 }
 function generate() {
   run(async () => {
@@ -302,7 +309,11 @@ function advance(row, action, refValue) {
     <UiCard v-else-if="promotion" title="厂商专属推广码">
       <p class="muted">客户扫码进入本平台的厂商订购专区。通过该入口提交的订单会归属当前代理商。</p>
       <form class="retail-form" @submit.prevent="generate">
-        <label>推广厂商<select v-model="maker" required :disabled="busy" @change="href=''; qr=''"><option value="">选择厂商</option><option v-for="[id,name] in makers" :key="id" :value="id">{{ name }}</option></select></label>
+        <UiField label="推广厂商" hint="厂商发布商品并开放直购后，即可生成推广码。" required v-slot="{ control }">
+          <select v-bind="control" v-model="maker" required :disabled="busy" @change="clearPromotionCode">
+            <option value="">选择厂商</option><option v-for="[id,name] in makers" :key="id" :value="id">{{ name }}</option>
+          </select>
+        </UiField>
         <UiButton type="submit" variant="primary" :disabled="!maker" :loading="busy">生成推广二维码</UiButton>
       </form>
       <UiState v-if="!makers.length && !error" title="当前没有厂商上架直购产品" />
