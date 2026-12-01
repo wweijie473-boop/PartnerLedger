@@ -7,5 +7,6 @@ export const entrances = [
 export function organizationLogo(name = '', role = '') {
   if (role === 'dealer' && name.includes('助飞')) return '/brand/zhufei-logo.png'
   if (role === 'vendor' && name.includes('畅捷通')) return '/brand/chanjet-logo.png'
+  if (role === 'vendor' && name === '美萍') return '/brand/meiping-logo.webp'
   return ''
 }
