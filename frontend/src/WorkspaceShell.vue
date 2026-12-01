@@ -1,9 +1,13 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import '@carbon/web-components/es/components/ui-shell/header-nav.js'
+import '@carbon/web-components/es/components/ui-shell/header-nav-item.js'
+import '@carbon/web-components/es/components/select/select.js'
+import '@carbon/web-components/es/components/select/select-item.js'
 import PortalHeader from './PortalHeader.vue'
 import WorkspaceAccount from './WorkspaceAccount.vue'
 import { organizationLogo } from './entrances.js'
-import { groupWorkspacePages } from './workspaceNavigation.js'
+import { followWorkspaceLink, groupWorkspacePages, workspaceViewHref } from './workspaceNavigation.js'
 import { UiIcon } from './ui/index.js'
 import { vPageFade } from './ui/pageFade.js'
 import './workspace.css'
@@ -92,16 +96,18 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
       <template #secondary>
         <div class="workspace-subbar">
           <div class="pl-wrap workspace-subbar-inner">
-            <nav class="workspace-tabs" aria-label="工作台栏目">
-              <button v-for="group in topGroups" :key="group.id" type="button"
+            <cds-header-nav class="workspace-tabs" aria-label="工作台栏目">
+              <cds-header-nav-item v-for="group in topGroups" :key="group.id" :href="workspaceViewHref(group.pages[0].id)"
                 :class="{ 'mobile-tab': group.featured || group === currentGroup || group.id === (role ? 'overview' : 'home'), 'workspace-featured-tab': group.featured }"
                 :aria-current="group === currentGroup ? (showGroupPages ? 'true' : 'page') : undefined"
-                @click="emit('navigate', group.pages[0].id)">
-                <UiIcon v-if="group.featured" :name="group.icon" :size="19" />
-                <span>{{ group.label }}</span>
-                <span v-if="groupBadge(group)" class="workspace-nav-badge" aria-hidden="true">{{ groupBadge(group) }}</span>
-              </button>
-            </nav>
+                @click="followWorkspaceLink($event, () => emit('navigate', group.pages[0].id))">
+                <span class="workspace-nav-label">
+                  <UiIcon v-if="group.featured" :name="group.icon" :size="18" />
+                  <span>{{ group.label }}</span>
+                  <span v-if="groupBadge(group)" class="workspace-nav-badge"><span class="workspace-sr">待办 </span>{{ groupBadge(group) }}</span>
+                </span>
+              </cds-header-nav-item>
+            </cds-header-nav>
             <div ref="menu" class="workspace-menu" @focusout="leaveMenu" @keydown.esc="escapeMenu">
               <button ref="menuTrigger" type="button" class="workspace-menu-trigger"
                 :aria-expanded="menuOpen" aria-controls="workspace-directory" @click="toggleMenu">
@@ -126,23 +132,26 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
       </template>
     </PortalHeader>
     <main id="workspace-content" ref="content" class="pl-wrap workspace-content" tabindex="-1">
-      <nav v-if="showGroupPages" class="workspace-subpages" :class="{ 'has-picker': groupPages.length > 4 }" aria-label="当前栏目功能">
-        <div class="workspace-page-links">
-          <button v-for="page in groupPages" :key="page.id" type="button"
-            :aria-current="view === page.id ? 'page' : undefined" @click="emit('navigate', page.id)">
-            <span>{{ page.label }}</span>
-            <span v-if="pageBadge(page.id)" class="workspace-nav-badge" aria-hidden="true">{{ pageBadge(page.id) }}</span>
-          </button>
-          <span v-if="currentPage?.direct" aria-current="page">{{ currentPage.label }}</span>
-        </div>
-        <label v-if="groupPages.length > 4" class="workspace-page-picker">
-          栏目功能
-          <select :value="view" @change="emit('navigate', $event.target.value)">
-            <option v-for="page in groupPages" :key="page.id" :value="page.id">{{ page.label }}</option>
-            <option v-if="currentPage?.direct" :value="view" disabled>{{ currentPage.label }}</option>
-          </select>
-        </label>
-      </nav>
+      <div v-if="showGroupPages" class="workspace-subpages" :class="{ 'has-picker': groupPages.length > 4 }">
+        <cds-header-nav class="workspace-page-links" aria-label="当前栏目功能">
+          <cds-header-nav-item v-for="page in groupPages" :key="page.id" :href="workspaceViewHref(page.id)"
+            :aria-current="view === page.id ? 'page' : undefined"
+            @click="followWorkspaceLink($event, () => emit('navigate', page.id))">
+            <span class="workspace-nav-label">
+              <span>{{ page.label }}</span>
+              <span v-if="pageBadge(page.id)" class="workspace-nav-badge"><span class="workspace-sr">待办 </span>{{ pageBadge(page.id) }}</span>
+            </span>
+          </cds-header-nav-item>
+          <li v-if="currentPage?.direct" class="workspace-direct-page" aria-current="page">{{ currentPage.label }}</li>
+        </cds-header-nav>
+        <nav v-if="groupPages.length > 4" class="workspace-page-picker" aria-label="当前栏目功能">
+          <cds-select :key="currentGroup.id" label-text="栏目功能" size="lg" :value.prop="view"
+            @cds-select-selected="emit('navigate', $event.detail.value)">
+            <cds-select-item v-for="page in groupPages" :key="page.id" :value.attr="page.id">{{ page.label }}</cds-select-item>
+            <cds-select-item v-if="currentPage?.direct" :value.attr="view" disabled>{{ currentPage.label }}</cds-select-item>
+          </cds-select>
+        </nav>
+      </div>
       <div v-if="$slots.actions" class="workspace-actions workspace-context">
         <slot name="actions" />
       </div>
@@ -154,57 +163,60 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
 <style scoped>
 .workspace-shell { min-height: 100vh; background: var(--ui-surface); }
 .workspace-subbar { border-top: 1px solid var(--ui-border); background: var(--ui-surface); }
+.workspace-shell {
+  --cds-background: var(--ui-surface);
+  --cds-background-hover: var(--ui-surface-hover);
+  --cds-text-primary: var(--ui-ink);
+  --cds-text-secondary: var(--ui-ink-secondary);
+  --cds-focus: var(--ui-focus);
+}
 .workspace-subbar-inner {
   position: relative;
   display: flex;
   align-items: center;
   gap: 4px 12px;
 }
-.workspace-tabs {
-  display: flex;
-  align-items: stretch;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: wrap;
+.workspace-tabs { flex: 1; min-width: 0; }
+cds-header-nav { display: block; padding: 0; }
+cds-header-nav::part(divider) { display: none; }
+cds-header-nav::part(menu-body) { flex-wrap: wrap; }
+cds-header-nav-item::part(link), .workspace-direct-page {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-inline: clamp(8px, 1.05vw, 16px);
+  font-family: var(--ui-font);
+  white-space: nowrap;
 }
-.workspace-tabs button, .workspace-menu-trigger, .workspace-subpages :is(button, span) {
+cds-header-nav-item[aria-current]::part(link), .workspace-direct-page {
+  box-shadow: inset 0 -3px var(--ui-accent);
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+.workspace-nav-label, .workspace-direct-page, .workspace-menu-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 0 clamp(8px, 1vw, 14px);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--ui-ink-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.workspace-tabs button[aria-current], .workspace-subpages [aria-current] {
-  border-bottom-color: var(--ui-accent);
-  color: var(--ui-link);
 }
 .workspace-menu { flex: none; }
 .workspace-menu-trigger {
   min-height: 32px;
   margin-block: 3px;
-  border-bottom: 0;
+  padding-inline: 12px;
+  border: 0;
   border-radius: var(--ui-radius-sm);
   background: var(--ui-accent-hover);
   color: var(--ui-on-accent);
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .workspace-menu-trigger:hover, .workspace-menu-trigger[aria-expanded="true"] { background: var(--ui-link); }
-.workspace-tabs button:hover, .workspace-subpages button:hover {
-  background: var(--ui-surface-hover); color: var(--ui-link);
-}
-.workspace-tabs .workspace-featured-tab {
+.workspace-featured-tab::part(link) {
+  --cds-background: var(--ui-accent-bg);
+  --cds-background-hover: var(--ui-accent-border);
   color: var(--ui-link);
-  background: var(--ui-accent-bg);
   font-weight: 650;
 }
-.workspace-tabs .workspace-featured-tab:hover { background: var(--ui-accent-border); }
 .workspace-directory {
   position: absolute;
   z-index: 2;
@@ -250,6 +262,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
   line-height: 1;
 }
 .workspace-nav-badge.is-inline { flex: none; }
+.workspace-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .workspace-menu-group button:hover, .workspace-menu-group button[aria-current] { background: var(--ui-accent-bg); color: var(--ui-link); }
 .workspace-environment {
   display: inline-flex;
@@ -261,37 +274,22 @@ onUnmounted(() => document.removeEventListener('pointerdown', outsideMenu))
 }
 .workspace-content { padding-block: clamp(18px, 2vw, 28px) 24px; scroll-margin-top: 120px; }
 .workspace-subpages { margin-bottom: 16px; border-bottom: 1px solid var(--ui-border); }
-.workspace-page-links { display: flex; flex-wrap: wrap; }
-.workspace-page-links :is(button, span) { min-height: 36px; }
+.workspace-page-links cds-header-nav-item::part(link), .workspace-direct-page { min-height: 40px; }
+.workspace-direct-page { font-size: 14px; }
 .workspace-page-picker { display: none; }
 .workspace-context { justify-content: end; margin-bottom: 8px; }
 @media (max-width: 860px) {
   .workspace-subbar-inner { flex-wrap: wrap; gap: 0 8px; }
-  .workspace-tabs button:not(.mobile-tab) { display: none; }
-  .workspace-tabs button, .workspace-menu-trigger { min-height: 44px; }
+  .workspace-tabs cds-header-nav-item:not(.mobile-tab) { display: none; }
+  .workspace-menu-trigger,
+  .workspace-page-links cds-header-nav-item::part(link), .workspace-direct-page { min-height: 44px; }
   .workspace-menu-group button { min-height: 40px; }
-  .workspace-subpages button { min-height: 44px; }
 }
 @media (max-width: 540px) {
   .workspace-content { width: calc(100% - 32px); scroll-margin-top: 16px; }
   .workspace-environment { order: 1; flex-basis: 100%; padding-block: 0 5px; }
   .workspace-subpages.has-picker .workspace-page-links { display: none; }
-  .workspace-page-picker {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-bottom: 7px;
-    color: var(--ui-ink-muted);
-    font-size: 13px;
-  }
-  .workspace-page-picker select {
-    min-width: 0;
-    min-height: 40px;
-    padding-inline: 8px;
-    border: 1px solid var(--ui-border-strong);
-    border-radius: var(--ui-radius-sm);
-    background: var(--ui-surface);
-    color: var(--ui-ink);
-  }
+  .workspace-page-picker { display: block; padding-bottom: 8px; }
+  .workspace-page-picker cds-select { display: block; --cds-field: var(--ui-canvas); }
 }
 </style>

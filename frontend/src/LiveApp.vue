@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { requestApi } from './api.js'
 import { currentSession, saveSession, sessionFromCredentials } from './auth-session.js'
-import WorkspaceShell from './WorkspaceShell.vue'
+import CarbonPageHeader from './ui/CarbonPageHeader.vue'
 import WorkspaceShortcuts from './WorkspaceShortcuts.vue'
 import { effectiveMemberRole, memberRoleLabels, workspacePages, workspaceShortcuts } from './workspaceNavigation.js'
 import AiWorkspace from './live/AiWorkspace.vue'
@@ -52,6 +52,7 @@ const isManufacturer = computed(() => organization.value?.kind === 'MANUFACTURER
 const isDealer = computed(() => organization.value?.kind === 'RESELLER')
 const isCustomer = computed(() => organization.value?.kind === 'CUSTOMER')
 const kindLabel = computed(() => portal.value?.label || '')
+const WorkspaceShell = defineAsyncComponent(() => import('./WorkspaceShell.vue'))
 const DealerPage = defineAsyncComponent(() => import('./DealerPage.vue'))
 const ProductCatalog = defineAsyncComponent(() => import('./live/ProductCatalog.vue'))
 const LiveProjects = defineAsyncComponent(() => import('./live/LiveProjects.vue'))
@@ -542,7 +543,7 @@ function openOpportunity(id = '', projectId = '') {
       :role="entry" :request="authenticated" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name" :badges="badgeState"
       @open-project="id => openProject(id)" @navigate="(target, params) => navigate(target, params)" @badges-changed="loadBadges" />
     <template v-else>
-      <header class="page-heading"><h1>账号与组织</h1></header>
+      <CarbonPageHeader title="账号与组织" />
       <section class="workspace-section live-account" aria-labelledby="current-account">
         <header class="workspace-section-heading">
           <h2 id="current-account">当前账号</h2>

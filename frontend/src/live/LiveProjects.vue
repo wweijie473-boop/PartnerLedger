@@ -3,6 +3,9 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiButton, UiField, UiState, UiMetricCard } from '../ui/index.js'
 import CarbonTableLoading from '../ui/CarbonTableLoading.vue'
+import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
+import CarbonParentLink from '../ui/CarbonParentLink.vue'
+import { workspaceViewHref } from '../workspaceNavigation.js'
 import ProjectDetail from '../channel/ProjectDetail.vue'
 import ProjectFilters from '../channel/ProjectFilters.vue'
 import ProjectPriority from '../channel/ProjectPriority.vue'
@@ -40,6 +43,7 @@ const overviewMetrics = {
   dealer: ['客户项目', '待我跟进', '协作方处理中'],
   vendor: ['渠道询价', '待厂商处理', '协作方处理中'],
 }
+const listTitle = computed(() => props.role === 'vendor' ? '渠道询价' : props.role === 'customer' ? '我的采购项目' : '客户项目')
 const listScope = () => {
   const value = projectParams().get('scope')
   return Object.hasOwn(projectScopeLabels, value) ? value : 'all'
@@ -327,18 +331,20 @@ onUnmounted(() => {
 
 <template>
   <section v-page-fade.changes="selected" :class="{ 'carbon-projects': !overview && !selected }">
-    <header v-if="overview || !selected" class="page-heading">
-      <slot v-if="overview" name="heading" />
-      <div v-else-if="!selected">
-        <h1>{{ role === 'vendor' ? '渠道询价' : role === 'customer' ? '我的采购项目' : '客户项目' }}</h1>
-        <p class="muted">需求、询价和补充资料按同一项目流转。</p>
-      </div>
+    <header v-if="overview" class="page-heading">
+      <slot name="heading" />
       <div class="workspace-actions live-project-actions">
         <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
         <UiButton v-if="!selected && !loading && role !== 'vendor'" icon="add" variant="primary"
-          @click="overview ? emit('open-list', 'all', true) : openAction('create')">建立项目</UiButton>
+          @click="emit('open-list', 'all', true)">建立项目</UiButton>
       </div>
     </header>
+    <CarbonPageHeader v-else-if="!selected" :title="listTitle" description="需求、询价和补充资料按同一项目流转。">
+      <template #actions>
+        <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
+        <UiButton v-if="!loading && role !== 'vendor'" icon="add" variant="primary" @click="openAction('create')">建立项目</UiButton>
+      </template>
+    </CarbonPageHeader>
     <p v-if="notice" class="live-feedback" role="status">{{ notice }}</p>
     <template v-if="overview">
       <UiState v-if="loading" state="loading" title="正在读取项目待办" />
@@ -358,7 +364,10 @@ onUnmounted(() => {
       <UiState v-else-if="detailError" :state="detailError.status === 404 ? 'denied' : 'error'" title="项目暂不可访问" :description="detailError.message">
         <UiButton @click="loadDetail">重试</UiButton><UiButton @click="returnToList">返回项目列表</UiButton>
       </UiState>
-      <ProjectDetail v-else-if="detail" :project="detail" :role="role" :products="products" live @back="returnToList" @action="openAction">
+      <ProjectDetail v-else-if="detail" :project="detail" :role="role" :products="products" live @action="openAction">
+        <template #back>
+          <CarbonParentLink :href="workspaceViewHref('projects') + '&scope=' + scope" @back="returnToList">{{ listTitle }}</CarbonParentLink>
+        </template>
         <template #toolbar>
           <UiButton v-if="role === 'dealer' && detail.actions.includes('submitInquiry')" variant="text" icon="ai" :disabled="busy"
             @click="$emit('prepare-inquiry', detail.id)">用 AI 整理需求</UiButton>

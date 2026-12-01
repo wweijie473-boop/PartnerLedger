@@ -70,14 +70,16 @@ for (const width of [1440, 390]) {
       await trigger.click()
       await directory.getByRole('button', { name: target.page, exact: true }).click()
       await expect(page).toHaveURL(new RegExp('[?&]view=' + target.view + '(?:&|$)'))
-      await expect(page.getByRole('navigation', { name: '工作台栏目' }).getByRole('button', { name: target.group, exact: true })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: '工作台栏目' }).getByRole('link', { name: target.group, exact: true })).toBeVisible()
       if (target.neighbor) {
         const group = page.getByRole('navigation', { name: '当前栏目功能' })
         if (width === 390) {
-          await group.getByRole('combobox', { name: '栏目功能' }).selectOption({ label: target.neighbor })
+          const picker = group.getByRole('combobox', { name: '栏目功能' })
+          await expect(picker).toHaveValue(target.view)
+          await picker.selectOption({ label: target.neighbor })
           await expect(page).toHaveURL(/view=opportunities$/)
         } else {
-          await expect(group.getByRole('button', { name: target.neighbor })).toBeVisible()
+          await expect(group.getByRole('link', { name: target.neighbor })).toBeVisible()
         }
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth)).toBe(0)

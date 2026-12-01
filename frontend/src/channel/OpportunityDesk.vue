@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiBadge, UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
+import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import OpportunityForm from './OpportunityForm.vue'
 import PartnerRecommendation from './PartnerRecommendation.vue'
 import { categoryLabels, contactFields, opportunityStages, systemLabels } from './opportunities.js'
@@ -79,9 +80,9 @@ async function save(payload) {
 <template>
   <div v-page-fade.changes="selected || tab" class="op-desk">
     <template v-if="!selected">
-      <header class="page-heading ch-head"><div><p class="ch-kicker">代理商团队 · 正式商机</p><h1>商机拾遗</h1><p class="muted">客户额外提的需求，团队里谁能接？从一条走访记录找到有合作依据的伙伴。</p></div>
-        <UiButton variant="primary" icon="add" @click="open('capture')">记录附加需求</UiButton>
-      </header>
+      <CarbonPageHeader title="商机拾遗" eyebrow="代理商团队 · 正式商机" description="客户额外提的需求，团队里谁能接？从一条走访记录找到有合作依据的伙伴。">
+        <template #actions><UiButton variant="primary" icon="add" @click="open('capture')">记录附加需求</UiButton></template>
+      </CarbonPageHeader>
       <section class="metric-grid" aria-label="商机概况">
         <UiMetricCard label="待承接需求" :value="stats.open" icon="request" interactive @click="choose('ledger', 'open')" />
         <UiMetricCard label="今天需跟进" :value="stats.due" description="含逾期" icon="time" interactive @click="choose('ledger', 'due')" />

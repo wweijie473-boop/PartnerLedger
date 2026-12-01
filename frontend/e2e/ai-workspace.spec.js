@@ -133,7 +133,7 @@ test('打包弹窗一次审批自动执行建项与询价，代理商显示天�
   await expect(accountBtn.locator('img[src="/brand/zhufei-logo.png"]')).toBeVisible()
 
   const navigation = page.getByRole('navigation', { name: '工作台栏目' })
-  const tab = navigation.getByRole('button', { name: 'AI 工作台' })
+  const tab = navigation.getByRole('link', { name: 'AI 工作台' })
   await expect(tab.locator('svg')).toBeVisible()
   await tab.click()
   await expect(page.getByRole('button', { name: '语音输入' })).toBeVisible()

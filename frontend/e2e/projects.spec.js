@@ -288,7 +288,7 @@ test('workspace pages, filters and detail refresh fetch only the requested slice
   await page.getByRole('button', { name: '刷新协作进度' }).click()
   await detailRequest
   expect(workspaceCalls()).toHaveLength(before)
-  await page.getByRole('button', { name: '返回项目列表' }).click()
+  await page.getByRole('navigation', { name: '页面位置' }).getByRole('link').click()
   await expect(row).toBeFocused()
   await expect(rows).toHaveCount(2)
   await page.getByRole('searchbox', { name: '搜索项目' }).fill('样例 22')

@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
 import CarbonNotice from '../ui/CarbonNotice.vue'
+import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
+import '@carbon/web-components/es/components/button/button.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { operations, readChannelOperations } from './channelOperations.js'
 import DealerCustomers from './DealerCustomers.vue'
@@ -80,7 +82,9 @@ onUnmounted(() => {
 
 <template>
   <div class="dealer-operations">
-    <header class="page-heading"><h1>{{ title }}</h1><UiButton compact variant="text" :disabled="loading || busy" @click="load">刷新</UiButton></header>
+    <CarbonPageHeader :title="title">
+      <template #actions><cds-button kind="ghost" size="md" :disabled="loading || busy" @click="load">刷新</cds-button></template>
+    </CarbonPageHeader>
     <CarbonNotice v-if="state && error" kind="error">{{ error }}</CarbonNotice>
     <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>
     <UiState v-if="!state && loading" state="loading" title="正在读取运营记录" />

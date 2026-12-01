@@ -114,3 +114,14 @@ export function groupWorkspacePages(navigation, role) {
 export function workspaceShortcuts(navigation, role) {
   return navigation.filter(page => !page.direct && page.shortcut?.includes(role))
 }
+
+export function workspaceViewHref(view) {
+  return location.pathname + '?' + new URLSearchParams({ view })
+}
+
+export function followWorkspaceLink(event, navigate) {
+  if (event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  navigate()
+}

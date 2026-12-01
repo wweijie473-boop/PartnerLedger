@@ -3,6 +3,10 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { requestApi } from '../api.js'
 import { UiButton, UiCard, UiField, UiMetricCard, UiState } from '../ui/index.js'
 import CarbonNotice from '../ui/CarbonNotice.vue'
+import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
+import CarbonParentLink from '../ui/CarbonParentLink.vue'
+import '@carbon/web-components/es/components/button/button.js'
+import { workspaceViewHref } from '../workspaceNavigation.js'
 import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import CarbonTableLoading from '../ui/CarbonTableLoading.vue'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
@@ -302,10 +306,13 @@ function advance(row, action, refValue) {
 </script>
 
 <template>
-    <header class="page-heading"><h1>{{ customerOrderDetail ? '订单详情' : title }}</h1><UiButton compact variant="text" :disabled="loading || busy" @click="load">刷新</UiButton></header>
+    <CarbonParentLink v-if="customerOrderDetail" :href="workspaceViewHref(mode)" @back="emit('navigate', mode)">{{ title }}</CarbonParentLink>
+    <CarbonPageHeader :title="customerOrderDetail ? '订单详情' : title">
+      <template #actions><cds-button kind="ghost" size="md" :disabled="loading || busy" @click="load">刷新</cds-button></template>
+    </CarbonPageHeader>
     <CarbonNotice v-if="error" kind="error">{{ error }}</CarbonNotice>
     <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>
-    <UiButton v-if="orderID !== null" compact @click="emit('navigate', mode)">查看全部订单</UiButton>
+    <UiButton v-if="orderID !== null && !customerOrderDetail" compact @click="emit('navigate', mode)">查看全部订单</UiButton>
     <p v-if="checkout && capable"><a :href="storefront">返回厂商商城</a></p>
     <UiCard v-if="pendingCheckout" title="待核对订单提交">
       <p class="muted">

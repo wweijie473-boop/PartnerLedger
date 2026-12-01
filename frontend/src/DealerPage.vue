@@ -2,6 +2,7 @@
 import { computed, ref, watchEffect } from 'vue'
 import { createHttpProjectRepository } from './channel/httpProjects.js'
 import CarbonProjectList from './live/CarbonProjectList.vue'
+import CarbonPageHeader from './ui/CarbonPageHeader.vue'
 import { formatCents, lineCents, quoteCents } from './channel/quoteMoney.js'
 import { UiButton, UiState } from './ui/index.js'
 
@@ -54,7 +55,7 @@ const endpoints = [
 ]
 </script>
 <template>
-  <header class="page-heading"><h1>{{ title }}</h1></header>
+  <CarbonPageHeader :title="title" />
   <section v-if="queues.includes(view)" class="dealer-panel">
     <p v-if="view === 'finance'">按订单锁定的报价版本核对渠道采购额与对客销售额，实际收付款以财务凭证为准。</p>
     <p v-if="view === 'tickets'">按项目当前阶段列出需要本方处理的事项，打开项目即可办理。</p>

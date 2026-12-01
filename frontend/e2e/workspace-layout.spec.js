@@ -72,7 +72,7 @@ test('the scrollbar gutter and blue all-functions button stay stable across page
   await page.getByRole('textbox', { name: '拜访记录' }).fill('核对系统权限。\n'.repeat(75))
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(850)
   expect(await readWidth()).toEqual(initial)
-  await page.getByRole('navigation', { name: '工作台栏目' }).getByRole('button', { name: '工作总览' }).click()
+  await page.getByRole('navigation', { name: '工作台栏目' }).getByRole('link', { name: '工作总览' }).press('Enter')
   await expect(page.getByRole('heading', { name: '代理商工作台' })).toBeVisible()
   expect(await readWidth()).toEqual(initial)
 })

@@ -23,11 +23,11 @@ function openAcceptancePrint() {
 </script>
 <template>
   <div class="project-detail-toolbar">
-    <UiButton compact icon="back" variant="text" @click="$emit('back')">返回项目列表</UiButton>
+    <slot name="back"><UiButton compact icon="back" variant="text" @click="$emit('back')">返回项目列表</UiButton></slot>
     <div v-if="$slots.toolbar" class="workspace-actions"><slot name="toolbar" /></div>
   </div>
   <header class="ch-project-head">
-    <h1>{{ project.title }}</h1>
+    <h1 :class="{ 'carbon-page-title': live }">{{ project.title }}</h1>
     <div class="ch-project-meta"><span>编号 {{ project.id }}</span><span v-if="project.customerName">{{ project.customerName }}</span><span v-if="project.dueDate">目标日期 {{ project.dueDate }}</span></div>
   </header>
   <section class="ch-next" aria-label="当前办理">

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiBadge, UiButton, UiCard, UiField, UiIconTile, UiState } from '../ui/index.js'
 import CarbonSearch from '../ui/CarbonSearch.vue'
+import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import ProductKnowledge from './ProductKnowledge.vue'
 
 const props = defineProps({
@@ -140,10 +141,9 @@ async function saveProduct() {
 </script>
 
 <template>
-  <section class="page-heading">
-    <div><h1>产品目录</h1><p class="muted">{{ isManufacturer ? '维护本组织产品及其发布状态。' : '查看厂商已发布的软件和版本。' }}</p></div>
-    <UiButton v-if="isManufacturer" variant="primary" icon="add" :disabled="loading" @click="openEditor()">新增产品</UiButton>
-  </section>
+  <CarbonPageHeader title="产品目录" :description="isManufacturer ? '维护本组织产品及其发布状态。' : '查看厂商已发布的软件和版本。'">
+    <template v-if="isManufacturer" #actions><UiButton variant="primary" icon="add" :disabled="loading" @click="openEditor()">新增产品</UiButton></template>
+  </CarbonPageHeader>
 
   <p v-if="notice" class="catalog-feedback" role="status">{{ notice }}</p>
   <div>

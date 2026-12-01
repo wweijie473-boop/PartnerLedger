@@ -44,6 +44,19 @@
     font-weight: 400;
     line-height: 1.2;
   }
+  & main.workspace-content .carbon-page-title {
+    /* Carbon productive heading-04 on narrow screens, heading-05 on desktop. */
+    font-size: var(--cds-heading-05-font-size, 2rem);
+    font-weight: var(--cds-heading-05-font-weight, 400);
+    line-height: var(--cds-heading-05-line-height, 1.25);
+    letter-spacing: var(--cds-heading-05-letter-spacing, 0);
+  }
+  @media (max-width: 540px) {
+    & main.workspace-content .carbon-page-title {
+      font-size: var(--cds-heading-04-font-size, 1.75rem);
+      line-height: var(--cds-heading-04-line-height, 1.28572);
+    }
+  }
   & .workspace-content .page-heading { margin-bottom: 16px; }
   & .workspace-content .workspace-section { background: var(--ui-surface); }
   & .workspace-content .ui-metric-card { border: 0; background: var(--carbon-layer); }

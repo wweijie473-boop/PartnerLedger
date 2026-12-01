@@ -14,6 +14,8 @@
 - `CarbonStatusTag` 用于显示订单、工单、项目和财务状态。始终提供状态文字，由 `tone` 指定语义颜色。
 - `CarbonNotice` 用于提交完成或操作失败等页面反馈。加载失败后需要重试的区域保留 `UiState` 和重试按钮。
 - `CarbonTableLoading` 用于等待记录表格。用 `label` 说明正在读取的内容，`columns` 对应表格列数。保留表格附近的筛选区域和移动端记录布局。
+- `CarbonPageHeader` 为工作台页面提供统一的一级标题、副标题和操作区。用 `actions` 插槽放置页面级操作。
+- `CarbonParentLink` 用于详情页的面包屑父级入口。提供可独立打开的 `href`，正常点击时用 `back` 事件接入现有返回逻辑。
 
 工作台通过 Vue 封装使用 [Carbon Web Components](https://www.carbondesignsystem.com/getting-started/developing/carbon-core/web-components)。按页面加载组件，表格继续使用 HTML 表格语义和现有响应式布局。设计约定参照 [Data table](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines) 和 [Notification](https://www.carbondesignsystem.com/building-blocks/core/components/notification/guidelines)。
 

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { UiButton, UiCard, UiField, UiState } from '../ui/index.js'
+import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import VisitPartnerFinder from './VisitPartnerFinder.vue'
 import { createHttpVisitRepository } from './httpVisits.js'
 import { createHttpOpportunityRepository } from '../channel/httpOpportunities.js'
@@ -134,7 +135,9 @@ onMounted(async () => { readLocal(); await refresh() })
 
 <template>
   <section class="visit-page">
-    <header class="page-heading"><div><h1>记拜访</h1><p class="muted">记下客户提到的附加需求，当场看看团队里谁能引荐。同步草稿仅自己可读。</p></div><UiButton :disabled="locked" @click="refresh">刷新</UiButton></header>
+    <CarbonPageHeader title="记拜访" description="记下客户提到的附加需求，当场看看团队里谁能引荐。同步草稿仅自己可读。">
+      <template #actions><UiButton :disabled="locked" @click="refresh">刷新</UiButton></template>
+    </CarbonPageHeader>
     <UiCard v-if="state.job" title="核对尚未确认的提交">
       <p>{{ state.error || '已保留本次请求，请先检查服务端记录。' }}</p>
       <div class="modal-actions"><UiButton :disabled="state.busy" @click="refresh">检查最新记录</UiButton><UiButton :loading="state.busy" @click="retry">用原请求确认结果</UiButton></div>
