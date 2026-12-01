@@ -21,12 +21,12 @@
 .carbon-projects .project-scopes button[aria-pressed='true'] { color: var(--ui-ink); }
 .carbon-projects .project-scopes button span { margin-inline-start: 6px; color: var(--ui-ink-secondary); }
 .carbon-projects .project-filters { width: 100%; gap: 8px; padding: 12px 16px; }
-.carbon-projects .project-filters :is(input, select) { padding-inline: 12px; }
-.carbon-projects .project-filters input { flex: 1 1 176px; max-width: 20rem; }
+.carbon-projects .project-filters select { padding-inline: 12px; }
+.carbon-projects .project-filters .carbon-search { flex: 1 1 176px; max-width: 20rem; }
 .carbon-projects .live-project-pagination { padding-inline: 16px; }
 
 @container project-workspace (max-width: 700px) {
   .carbon-projects .live-project-actions { margin-left: 0; }
-  .carbon-projects :is(.project-scopes button, .project-filters input, .project-filters select, .ui-button) { min-height: 44px; }
+  .carbon-projects :is(.project-scopes button, .project-filters select, .ui-button) { min-height: 44px; }
   .carbon-projects .project-scopes button { padding-inline: 9px; }
 }

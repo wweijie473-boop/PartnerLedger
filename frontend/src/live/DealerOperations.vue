@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
+import CarbonNotice from '../ui/CarbonNotice.vue'
 import { formatCents } from '../channel/quoteMoney.js'
 import { operations, readChannelOperations } from './channelOperations.js'
 import DealerCustomers from './DealerCustomers.vue'
@@ -80,10 +81,10 @@ onUnmounted(() => {
 <template>
   <div class="dealer-operations">
     <header class="page-heading"><h1>{{ title }}</h1><UiButton compact variant="text" :disabled="loading || busy" @click="load">刷新</UiButton></header>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-if="notice" class="operations-notice" role="status">{{ notice }}</p>
+    <CarbonNotice v-if="state && error" kind="error">{{ error }}</CarbonNotice>
+    <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>
     <UiState v-if="!state && loading" state="loading" title="正在读取运营记录" />
-    <UiState v-else-if="!state" state="error" title="无法读取运营记录"><UiButton @click="load">重试</UiButton></UiState>
+    <UiState v-else-if="!state" state="error" title="无法读取运营记录" :description="error"><UiButton @click="load">重试</UiButton></UiState>
     <template v-else-if="view === 'business-overview'">
       <div class="metric-grid">
         <UiMetricCard label="客户档案" icon="customer" :value="state.totals.customers" interactive @click="emit('navigate', 'customers')" />

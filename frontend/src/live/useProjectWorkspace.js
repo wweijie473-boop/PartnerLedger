@@ -69,8 +69,8 @@ export function useProjectWorkspace(repo, { overview, scope, selected, saved }) 
     return loadPage([''])
   }
 
-  function changeKeyword(event) {
-    keyword.value = event.target.value
+  function changeKeyword(value) {
+    keyword.value = value
     cursors.value = ['']
     cancelWorkspaceLoad()
     loading.value = true

@@ -1,6 +1,7 @@
 <script setup>
+import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { computed, ref } from 'vue'
-import { UiBadge, UiButton, UiCard, UiIcon, UiState } from '../ui/index.js'
+import { UiButton, UiCard, UiIcon, UiState } from '../ui/index.js'
 import { pendingRetailRequest } from './retailRequest.js'
 
 const props = defineProps({ state: Object, role: String, identity: String, busy: Boolean, submit: Function })
@@ -83,7 +84,7 @@ function showAllTickets() {
     <details v-for="row in rows" :key="row.id" class="ticket-record" :open="row.id === linkedTicket || undefined">
       <summary>
         <span><strong>{{ row.subject }}</strong><small>{{ row.category }}<template v-if="row.partner"> · {{ row.partner }}</template><template v-if="row.order_id"> · 订单 {{ row.order_id }}</template></small></span>
-        <UiBadge :tone="tones[row.status]" dot>{{ labels[row.status] }}</UiBadge>
+        <CarbonStatusTag :tone="tones[row.status]">{{ labels[row.status] }}</CarbonStatusTag>
         <UiIcon name="chevron-down" :size="14" />
       </summary>
       <div class="ticket-body">

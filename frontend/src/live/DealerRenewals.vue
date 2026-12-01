@@ -1,4 +1,5 @@
 <script setup>
+import CarbonSearch from '../ui/CarbonSearch.vue'
 import { computed, ref } from 'vue'
 import { UiButton, UiCard, UiState } from '../ui/index.js'
 import { renewalDays } from './renewalDates.js'
@@ -32,7 +33,7 @@ async function save() {
   </UiCard>
   <UiCard title="年度授权到期" description="按年度订购的订单在确认收款后进入续费台账。">
     <div class="operations-actions">
-      <label class="operations-search">搜索订单<input v-model="search" type="search" placeholder="客户、产品、订单号或来源"></label>
+      <CarbonSearch v-model="search" class="operations-search" label="搜索订单" placeholder="客户、产品、订单号或来源" visible-label />
       <label class="operations-search">到期范围<select v-model="range"><option value="all">全部</option><option value="7">7 天内</option><option value="30">30 天内</option><option value="90">90 天内</option><option value="overdue">已到期</option></select></label>
     </div>
     <div v-if="rows.length" class="table-scroll">

@@ -1,7 +1,10 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { requestApi } from '../api.js'
-import { UiBadge, UiButton, UiCard, UiField, UiMetricCard, UiState } from '../ui/index.js'
+import { UiButton, UiCard, UiField, UiMetricCard, UiState } from '../ui/index.js'
+import CarbonNotice from '../ui/CarbonNotice.vue'
+import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
+import CarbonTableLoading from '../ui/CarbonTableLoading.vue'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
 import {
   clearRetailCheckout, customerOrderLink, isLoopbackOrigin, promotionScanOrigin, readRetailCatalog, readRetailCheckout,
@@ -300,8 +303,8 @@ function advance(row, action, refValue) {
 
 <template>
     <header class="page-heading"><h1>{{ customerOrderDetail ? '订单详情' : title }}</h1><UiButton compact variant="text" :disabled="loading || busy" @click="load">刷新</UiButton></header>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-if="notice" role="status">{{ notice }}</p>
+    <CarbonNotice v-if="error" kind="error">{{ error }}</CarbonNotice>
+    <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>
     <UiButton v-if="orderID !== null" compact @click="emit('navigate', mode)">查看全部订单</UiButton>
     <p v-if="checkout && capable"><a :href="storefront">返回厂商商城</a></p>
     <UiCard v-if="pendingCheckout" title="待核对订单提交">
@@ -315,7 +318,8 @@ function advance(row, action, refValue) {
         <UiButton v-if="rejectedCheckout" :disabled="busy" @click="discardRejectedOrder">清除记录并重新核对</UiButton>
       </div>
     </UiCard>
-    <UiState v-if="loading" state="loading" title="正在读取业务记录" />
+    <CarbonTableLoading v-if="loading && ledger && !customerOrderDetail" label="正在读取业务记录" :columns="6" />
+    <UiState v-else-if="loading" state="loading" title="正在读取业务记录" />
 
     <UiCard v-else-if="promotion" title="厂商专属推广码">
       <p class="muted">客户扫码进入本平台的厂商订购专区。通过该入口提交的订单会归属当前代理商。</p>
@@ -365,7 +369,7 @@ function advance(row, action, refValue) {
 
     <template v-else-if="customerOrderDetail">
       <UiCard v-if="detailOrder" class="retail-order-detail" :title="detailOrder.product_name" :description="'订单 ' + detailOrder.id">
-        <template #actions><UiBadge :tone="tones[detailOrder.status]" dot>{{ labels[detailOrder.status] }}</UiBadge></template>
+        <template #actions><CarbonStatusTag :tone="tones[detailOrder.status]">{{ labels[detailOrder.status] }}</CarbonStatusTag></template>
         <dl class="retail-order-facts">
           <div><dt>软件版本</dt><dd>{{ detailOrder.product_version || '—' }}</dd></div>
           <div><dt>软件厂商</dt><dd>{{ detailOrder.manufacturer }}</dd></div>
@@ -412,7 +416,7 @@ function advance(row, action, refValue) {
           </td>
           <td v-if="vendor || dealer" role="cell"><span class="workspace-mobile-label" aria-hidden="true">佣金</span><template v-if="row.commission && row.paid_at">{{ money(row.commission.cents) }} <small>{{ row.commission.rate_bps / 100 }}%</small></template><span v-else>{{ row.status === 'declined' ? '—' : '待收款' }}</span></td>
           <td class="retail-state workspace-record-action" role="cell">
-            <UiBadge :tone="tones[row.status]" dot>{{ labels[row.status] }}</UiBadge>
+            <CarbonStatusTag :tone="tones[row.status]">{{ labels[row.status] }}</CarbonStatusTag>
             <small v-if="row.commission?.reminder_count">催结算 {{ row.commission.reminder_count }} 次 · 最近 {{ new Date(row.commission.reminded_at).toLocaleString() }}</small>
             <small v-if="row.commission?.settled_at">结算 {{ new Date(row.commission.settled_at).toLocaleString() }}</small>
             <small v-if="vendor && row.receipt_ref">收款凭证 {{ row.receipt_ref }}</small>

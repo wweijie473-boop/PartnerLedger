@@ -8,6 +8,17 @@
 
 运行前端后从工作台底部打开「组件库」，或访问 `/ui` 查看示例。适合在 Vite 应用内直接复用。静态部署时应让 `/ui` 返回同一个 `index.html`。
 
+## Carbon 业务组件
+
+- `CarbonSearch` 用于列表和表格的关键词筛选。用 `v-model` 绑定查询词，提供中文 `label` 和具体的 `placeholder`。组件支持用键盘和清除按钮清空查询。
+- `CarbonStatusTag` 用于显示订单、工单、项目和财务状态。始终提供状态文字，由 `tone` 指定语义颜色。
+- `CarbonNotice` 用于提交完成或操作失败等页面反馈。加载失败后需要重试的区域保留 `UiState` 和重试按钮。
+- `CarbonTableLoading` 用于等待记录表格。用 `label` 说明正在读取的内容，`columns` 对应表格列数。保留表格附近的筛选区域和移动端记录布局。
+
+工作台通过 Vue 封装使用 [Carbon Web Components](https://www.carbondesignsystem.com/getting-started/developing/carbon-core/web-components)。按页面加载组件，表格继续使用 HTML 表格语义和现有响应式布局。设计约定参照 [Data table](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines) 和 [Notification](https://www.carbondesignsystem.com/building-blocks/core/components/notification/guidelines)。
+
+## 通用组件
+
 | 组件 | 用法 |
 | --- | --- |
 | `UiIcon` / `UiIconTile` | 用 `name` 引用 `icons.js` 中的业务图标。默认 18px。独立表达含义时给 `UiIcon` 加 `label`，带文字的按钮内使用默认装饰图标。 |

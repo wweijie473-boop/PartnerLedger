@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiButton, UiField, UiState, UiMetricCard } from '../ui/index.js'
+import CarbonTableLoading from '../ui/CarbonTableLoading.vue'
 import ProjectDetail from '../channel/ProjectDetail.vue'
 import ProjectFilters from '../channel/ProjectFilters.vue'
 import ProjectPriority from '../channel/ProjectPriority.vue'
@@ -375,7 +376,7 @@ onUnmounted(() => {
         <h2 id="project-list" class="ch-sr">协作项目</h2>
         <ProjectFilters :scope="scope" :counts="counts" :keyword="keyword" :stage="stage" :stages="stages"
           @scope="chooseScope" @keyword="changeKeyword" @stage="changeStage" />
-        <UiState v-if="loading" state="loading" title="正在读取项目" />
+        <CarbonTableLoading v-if="loading" label="正在读取项目" :columns="role === 'dealer' ? 6 : 5" />
         <UiState v-else-if="loadError" state="error" title="项目列表暂不可用" :description="loadError"><UiButton @click="refreshProgress">重新载入</UiButton></UiState>
         <CarbonProjectList v-else-if="rows.length" :projects="rows" :show-customer="role === 'dealer'" @open="openProject" />
         <UiState v-else :title="cursors.length > 1 ? '本页暂无项目' : keyword || stage ? '暂无符合条件的项目' : scope === 'mine' ? '暂无待你处理的项目' : scope === 'partners' ? '暂无等待协作方处理的项目' : '暂无协作项目'">

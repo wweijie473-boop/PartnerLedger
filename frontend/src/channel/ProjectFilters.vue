@@ -1,5 +1,6 @@
 <script setup>
 import { projectScopeLabels } from './domain.js'
+import CarbonSearch from '../ui/CarbonSearch.vue'
 
 defineProps({
   scope: String,
@@ -18,7 +19,8 @@ defineEmits(['scope', 'keyword', 'stage'])
         :aria-pressed="scope === key" @click="$emit('scope', key)">{{ label }} <span>{{ counts[key] }}</span></button>
     </div>
     <div class="project-filters">
-      <input :value="keyword" type="search" placeholder="搜索项目或编号" aria-label="搜索项目" maxlength="120" @input="$emit('keyword', $event)">
+      <CarbonSearch :model-value="keyword" label="搜索项目" placeholder="搜索项目或编号" :maxlength="120"
+        @update:model-value="$emit('keyword', $event)" />
       <select :value="stage" aria-label="项目状态" @change="$emit('stage', $event)">
         <option value="" :selected="!stage">全部状态</option>
         <option v-for="option in stages" :key="option.id" :value="option.id" :selected="stage === option.id">{{ option.label }}</option>
@@ -43,7 +45,7 @@ defineEmits(['scope', 'keyword', 'stage'])
 .project-scopes button:hover { background: var(--ui-accent-bg); }
 .project-scopes button[aria-pressed="true"] { border-bottom-color: var(--ui-accent); color: var(--ui-link); font-weight: 600; }
 .project-scopes button span { margin-left: 2px; font-variant-numeric: tabular-nums; }
-.project-filters :is(input, select) {
+.project-filters select {
   min-height: var(--ui-control-height);
   min-width: 0;
   max-width: 100%;
@@ -55,6 +57,5 @@ defineEmits(['scope', 'keyword', 'stage'])
 }
 @media (max-width: 540px) {
   .project-filters { width: 100%; }
-  .project-filters input { flex: 1 1 125px; }
 }
 </style>

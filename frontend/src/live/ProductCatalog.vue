@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiBadge, UiButton, UiCard, UiField, UiIconTile, UiState } from '../ui/index.js'
+import CarbonSearch from '../ui/CarbonSearch.vue'
 import ProductKnowledge from './ProductKnowledge.vue'
 
 const props = defineProps({
@@ -147,7 +148,7 @@ async function saveProduct() {
   <p v-if="notice" class="catalog-feedback" role="status">{{ notice }}</p>
   <div>
     <div v-if="products.length" class="catalog-filters">
-      <label>查找已加载产品 <input v-model="searchText" type="search" placeholder="名称、版本或说明" /></label>
+      <CarbonSearch v-model="searchText" label="查找已加载产品" placeholder="名称、版本或说明" visible-label />
       <label v-if="isManufacturer">发布状态 <select v-model="publication"><option value="all">全部</option><option value="published">已发布</option><option value="draft">未发布</option></select></label>
     </div>
     <UiCard v-if="!loaded && (loading || !listError)" flush><UiState state="loading" title="正在加载产品目录" /></UiCard>

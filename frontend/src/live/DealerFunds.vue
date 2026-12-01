@@ -1,7 +1,9 @@
 <script setup>
+import CarbonSearch from '../ui/CarbonSearch.vue'
+import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { computed, ref } from 'vue'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
-import { UiBadge, UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
+import { UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
 
 const props = defineProps({ view: String, state: Object, busy: Boolean, submit: Function })
 const emit = defineEmits(['navigate'])
@@ -157,7 +159,7 @@ async function send() {
       <header class="workspace-section-heading">
         <h2 id="fund-records">{{ vendor ? queues[section] : typeNames[section] }}</h2>
         <div class="workspace-record-controls">
-          <input v-model="query" type="search" aria-label="查询财务记录" placeholder="订单号、凭证、名称或状态">
+          <CarbonSearch v-model="query" label="查询财务记录" placeholder="订单号、凭证、名称或状态" />
           <UiButton v-if="!vendor && section === 'transactions' && partners.length" variant="primary" :disabled="busy" @click="openAmountForm('topups')">提交预存入账申请</UiButton>
           <UiButton v-if="!vendor && section === 'claims'" variant="primary" :disabled="busy || !canClaim" @click="openAmountForm('claims')">申请服务费报销</UiButton>
         </div>
@@ -170,7 +172,7 @@ async function send() {
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">金额</span>{{ money(row.amount_cents) }}</td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">日期</span>{{ day(row.handled_at || row.created_at) }}</td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">凭证</span>{{ row.reference || '—' }}<small v-if="row.result_reference" class="operations-meta">{{ row.result_reference }}</small></td>
-            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span><UiBadge :tone="row.handled_at ? 'success' : (row.vendorAction || row.dealerAction ? 'warning' : 'info')" dot>{{ row.statusLabel }}</UiBadge></td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span><CarbonStatusTag :tone="row.handled_at ? 'success' : (row.vendorAction || row.dealerAction ? 'warning' : 'info')">{{ row.statusLabel }}</CarbonStatusTag></td>
             <td role="cell" class="workspace-record-action"><UiButton v-if="vendor ? row.vendorAction : row.dealerAction" compact :disabled="busy" @click="openRowForm(row)">{{ vendor ? row.vendorAction : row.dealerAction }}</UiButton></td>
           </tr></tbody>
         </table>

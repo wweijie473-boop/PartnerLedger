@@ -4,12 +4,9 @@ import { requestApi } from './api.js'
 import { currentSession, saveSession, sessionFromCredentials } from './auth-session.js'
 import WorkspaceShell from './WorkspaceShell.vue'
 import WorkspaceShortcuts from './WorkspaceShortcuts.vue'
-import DealerPage from './DealerPage.vue'
 import { effectiveMemberRole, memberRoleLabels, workspacePages, workspaceShortcuts } from './workspaceNavigation.js'
-import ProductCatalog from './live/ProductCatalog.vue'
 import AiWorkspace from './live/AiWorkspace.vue'
 import RoleAiWorkspace from './live/RoleAiWorkspace.vue'
-import LiveProjects from './live/LiveProjects.vue'
 import LiveVisits from './live/LiveVisits.vue'
 import LiveOpportunities from './live/LiveOpportunities.vue'
 import TeamMembersPanel from './live/TeamMembersPanel.vue'
@@ -55,6 +52,9 @@ const isManufacturer = computed(() => organization.value?.kind === 'MANUFACTURER
 const isDealer = computed(() => organization.value?.kind === 'RESELLER')
 const isCustomer = computed(() => organization.value?.kind === 'CUSTOMER')
 const kindLabel = computed(() => portal.value?.label || '')
+const DealerPage = defineAsyncComponent(() => import('./DealerPage.vue'))
+const ProductCatalog = defineAsyncComponent(() => import('./live/ProductCatalog.vue'))
+const LiveProjects = defineAsyncComponent(() => import('./live/LiveProjects.vue'))
 const RetailDesk = defineAsyncComponent(() => import('./live/RetailDesk.vue'))
 const DealerOperations = defineAsyncComponent(() => import('./live/DealerOperations.vue'))
 const memberRole = computed(() => effectiveMemberRole(user.value?.member_role))

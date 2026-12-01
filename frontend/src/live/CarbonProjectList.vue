@@ -1,20 +1,11 @@
 <script setup>
-import { onMounted } from 'vue'
 import { UiButton } from '../ui/index.js'
+import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { statusTone } from '../ui/statusTone.js'
 
 defineProps({ projects: { type: Array, required: true }, showCustomer: Boolean })
 defineEmits(['open'])
 
-const tagTypes = { success: 'green', warning: 'warm-gray', info: 'blue', neutral: 'gray' }
-
-onMounted(() => {
-  if (!customElements.get('cds-tag')) {
-    import('@carbon/web-components/es/components/tag/tag.js').catch(error => {
-      console.error('Carbon 状态标签加载失败', error)
-    })
-  }
-})
 </script>
 
 <template>
@@ -38,7 +29,7 @@ onMounted(() => {
           </th>
           <td v-if="showCustomer" class="carbon-project-customer" role="cell">{{ item.customerName || '—' }}</td>
           <td class="carbon-project-status" role="cell">
-            <cds-tag :type="tagTypes[statusTone(item.stage)]" size="sm"><span>{{ item.stageLabel }}</span></cds-tag>
+            <CarbonStatusTag :tone="statusTone(item.stage)">{{ item.stageLabel }}</CarbonStatusTag>
           </td>
           <td class="carbon-project-next" role="cell"><span aria-hidden="true">下一步 </span>{{ item.nextStep || '—' }}</td>
           <td class="carbon-project-date" role="cell">
@@ -67,9 +58,6 @@ onMounted(() => {
 .carbon-project-name { width: 26%; }
 .carbon-project-name small { display: block; margin-top: 4px; color: var(--ui-ink-secondary); font-weight: 400; }
 .carbon-project-table .carbon-project-status { width: 15%; }
-cds-tag { margin: 0; max-width: 100%; }
-cds-tag > span { white-space: normal; overflow-wrap: anywhere; }
-cds-tag:not(:defined) { display: inline-block; padding: 2px 8px; background: var(--carbon-header); border-radius: 999px; font-size: 12px; }
 :is(.carbon-project-date, .carbon-project-operation) { white-space: nowrap; }
 :is(.carbon-project-next, .carbon-project-date) > span { display: none; }
 @media (hover: hover) {

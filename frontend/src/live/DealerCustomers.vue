@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { UiButton, UiCard, UiState } from '../ui/index.js'
+import CarbonSearch from '../ui/CarbonSearch.vue'
 
 const props = defineProps({ state: Object, busy: Boolean, submit: Function, request: Function })
 const emit = defineEmits(['navigate'])
@@ -77,7 +78,7 @@ async function save() {
     </div>
   </UiCard>
   <UiCard title="客户列表" description="已关联客户可用于代客下单与协同建项；直购或新注册客户可通过绑定邀请码一键建立关联。">
-    <label class="operations-search">搜索客户<input v-model="search" type="search" placeholder="企业、联系人或备注"></label>
+    <CarbonSearch v-model="search" class="operations-search" label="搜索客户" placeholder="企业、联系人或备注" visible-label />
     <div class="operations-actions">
       <UiButton variant="primary" :disabled="busy" @click="draft = { name: '', contact: '', note: '' }">新增客户</UiButton>
       <UiButton v-if="request" :loading="inviteBusy" @click="generateInvite(false)">生成客户绑定码</UiButton>
