@@ -4,7 +4,7 @@ import { requestApi } from '../api.js'
 import { UiBadge, UiButton, UiCard, UiField, UiMetricCard, UiState } from '../ui/index.js'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
 import {
-  clearRetailCheckout, customerOrderLink, readRetailCatalog, readRetailCheckout,
+  clearRetailCheckout, customerOrderLink, isLoopbackOrigin, promotionScanOrigin, readRetailCatalog, readRetailCheckout,
   retailApi as api, retailCheckoutStorageKey, saveRetailCheckout, withRetailCheckoutLock,
 } from './retailRequest.js'
 
@@ -68,7 +68,9 @@ const statusOptions = Object.entries(labels).filter(([key]) => {
   if (settlementView) return ['settlement', 'settled'].includes(key)
   return props.role === 'customer' ? !['settlement', 'settled'].includes(key) : key !== 'paid'
 })
-const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+const scanOrigin = promotionScanOrigin(location.origin, import.meta.env.DEV ? import.meta.env.VITE_PARTNERLEDGER_LAN_ORIGIN : '')
+const localPreview = isLoopbackOrigin(scanOrigin)
+const configuredLanPreview = scanOrigin !== location.origin
 const clipboardAvailable = Boolean(navigator.clipboard)
 const canRemind = row => !row.commission?.reminded_at ||
   Date.now() - Date.parse(row.commission.reminded_at) >= 86400000
@@ -155,10 +157,10 @@ function clearPromotionCode() {
 function generate() {
   run(async () => {
     const result = await write('/promotion', { manufacturer_id:maker.value })
-    const url = new URL('/retail-store', location.origin)
+    const url = new URL('/retail-store', scanOrigin)
     url.searchParams.set('code', result.code)
     const { default: qrCode } = await import('qrcode')
-    const image = await qrCode.toDataURL(url.href, { width:240, margin:2 })
+    const image = await qrCode.toDataURL(url.href, { width:320, margin:4 })
     href.value = url.href
     qr.value = image
   })
@@ -319,7 +321,10 @@ function advance(row, action, refValue) {
       <UiState v-if="!makers.length && !error" title="当前没有厂商上架直购产品" />
       <div v-if="qr" class="retail-qr">
         <img :src="qr" width="240" height="240" alt="扫码查看厂商订购产品">
-        <div><a :href="href" target="_blank" rel="noopener">预览推广页面</a><input :value="href" readonly aria-label="推广链接"><UiButton @click="copyLink">复制链接</UiButton> <a :href="qr" download="partnerledger-promotion.png">保存二维码</a><p v-if="localPreview" class="muted">当前链接供本机预览。对外推广请从已部署的渠智链地址生成二维码。</p></div>
+        <div><a :href="href" target="_blank" rel="noopener">预览推广页面</a><input :value="href" readonly aria-label="推广链接"><UiButton @click="copyLink">复制链接</UiButton> <a :href="qr" download="partnerledger-promotion.png">保存二维码</a>
+          <p v-if="localPreview" class="muted">当前为本机预览。手机扫码请用电脑的局域网地址打开工作台，再生成二维码。</p>
+          <p v-else-if="configuredLanPreview" class="muted">扫码前请让手机和电脑接入同一个局域网。</p>
+        </div>
       </div>
     </UiCard>
 

@@ -1,5 +1,20 @@
 export const retailApi = '/api/retail/v1'
 
+export function isLoopbackOrigin(origin) {
+  const { hostname } = new URL(origin)
+  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d+){3}$/.test(hostname)
+}
+
+export function promotionScanOrigin(pageOrigin, lanOrigin) {
+  if (!lanOrigin || !isLoopbackOrigin(pageOrigin)) return pageOrigin
+  try {
+    const url = new URL(lanOrigin)
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password &&
+        url.pathname === '/' && !url.search && !url.hash && !isLoopbackOrigin(url.origin)) return url.origin
+  } catch {}
+  return pageOrigin
+}
+
 export function customerCheckoutLink(code, product) {
   return '/login/customer?' + new URLSearchParams({ view: 'checkout', code, product })
 }
