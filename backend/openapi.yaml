@@ -336,7 +336,7 @@ paths:
           $ref: '#/components/responses/Error'
   /api/retail/v1/operations/partners:
     get:
-      summary: List counterparts with direct-purchase history and their service allowance balances
+      summary: List registered partners or direct-purchase counterparts and their service allowance balances
       parameters:
         - $ref: '#/components/parameters/OperationsCursor'
       responses:

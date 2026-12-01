@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
 	"gorm.io/gorm"
 )
 
@@ -114,4 +115,33 @@ func testChannelFinanceAndSupport(t *testing.T, db *gorm.DB, request func(string
 	}
 	withoutOrder := fmt.Sprintf(`{"manufacturer_id":%q,"category":"产品使用","subject":"General support","detail":"Follow up","request_id":"c1070000-0000-4000-8000-000000000002"}`, maker)
 	request("POST", tickets, dealer, withoutOrder, 200, nil)
+
+	request("POST", tickets, otherDealer, withoutOrder, 404, nil)
+	var newPartner data.User
+	request("GET", "/api/user/profile", otherDealer, "", 200, &newPartner)
+	partnerID := newPartner.Organization.ID
+	if err := db.Exec("INSERT INTO pl_retail_partnerships (manufacturer_id, reseller_id) VALUES (?, ?)", manufacturerID, partnerID).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"pl_channel_service_tickets", "pl_retail_partnerships"} {
+			if err := db.Exec("DELETE FROM "+table+" WHERE manufacturer_id = ? AND reseller_id = ?", manufacturerID, partnerID).Error; err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	request("GET", ops+"/partners", otherDealer, "", 200, &partners)
+	if len(partners.Items) != 1 || partners.Items[0].ID != manufacturerID {
+		t.Fatalf("registered manufacturer missing from reseller scope: %+v", partners.Items)
+	}
+	request("GET", fmt.Sprintf("%s/partners?after=%d", ops, dealerID), vendor, "", 200, &partners)
+	if len(partners.Items) != 1 || partners.Items[0].ID != partnerID {
+		t.Fatalf("registered reseller missing from manufacturer scope: %+v", partners.Items)
+	}
+	request("GET", ops+"/partners", otherVendor, "", 200, &partners)
+	if len(partners.Items) != 0 {
+		t.Fatalf("registered partnership leaked to another manufacturer: %+v", partners.Items)
+	}
+
+	request("POST", tickets, otherDealer, withoutOrder, 200, nil)
 }

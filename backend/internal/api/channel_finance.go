@@ -100,8 +100,19 @@ func operationsRole(c *gin.Context, kind string) bool {
 }
 
 func requireRetailPartnership(tx *gorm.DB, manufacturer, reseller uint64) error {
-	var order RetailOrder
-	return tx.Select("id").Where("manufacturer_id = ? AND reseller_id = ?", manufacturer, reseller).Take(&order).Error
+	var linked bool
+	err := tx.Raw(`SELECT EXISTS (
+		SELECT 1 FROM pl_retail_partnerships WHERE manufacturer_id = ? AND reseller_id = ?
+		UNION ALL
+		SELECT 1 FROM pl_retail_orders WHERE manufacturer_id = ? AND reseller_id = ?
+	)`, manufacturer, reseller, manufacturer, reseller).Row().Scan(&linked)
+	if err != nil {
+		return err
+	}
+	if !linked {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (s server) operationsPartners(c *gin.Context) {
@@ -120,13 +131,18 @@ func (s server) operationsPartners(c *gin.Context) {
 		SELECT org.id, org.name, COALESCE(allowance.limit_cents, 0) AS limit_cents,
 			COALESCE(SUM(CASE WHEN claim.status = 'pending' THEN claim.amount_cents END), 0) AS pending_cents,
 			COALESCE(SUM(CASE WHEN claim.status = 'paid' THEN claim.amount_cents END), 0) AS paid_cents
-		FROM (SELECT DISTINCT `+peer+` AS id FROM pl_retail_orders
-			WHERE `+own+` = ? AND `+peer+` > ? ORDER BY id LIMIT ?) partners
+		FROM (
+			SELECT `+peer+` AS id FROM pl_retail_partnerships WHERE `+own+` = ? AND `+peer+` > ?
+			UNION
+			SELECT `+peer+` AS id FROM pl_retail_orders WHERE `+own+` = ? AND `+peer+` > ?
+			ORDER BY id LIMIT ?
+		) partners
 		JOIN pl_organizations org ON org.id = partners.id
 		LEFT JOIN pl_channel_service_allowances allowance ON allowance.`+own+` = ? AND allowance.`+peer+` = org.id
 		LEFT JOIN pl_channel_finance_requests claim ON claim.`+own+` = ? AND claim.`+peer+` = org.id AND claim.kind = 'claims'
 		GROUP BY org.id, org.name, allowance.limit_cents ORDER BY org.id`,
-		actor.OrganizationID, after, operationsPageSize+1, actor.OrganizationID, actor.OrganizationID).Scan(&items).Error
+		actor.OrganizationID, after, actor.OrganizationID, after, operationsPageSize+1,
+		actor.OrganizationID, actor.OrganizationID).Scan(&items).Error
 	operationsPage(c, items, func(row operationsPartner) uint64 { return row.ID }, err)
 }
 

@@ -151,7 +151,7 @@ async function send() {
             <td class="workspace-record-action" role="cell"><UiButton compact :disabled="busy" @click="editAllowance(row)">设置额度</UiButton></td></tr></tbody>
         </table>
       </div>
-      <UiState v-else title="暂无有直购订单的合作代理商" />
+      <UiState v-else title="暂无合作代理商" />
     </UiCard>
     <section v-else class="workspace-section" aria-labelledby="fund-records">
       <header class="workspace-section-heading">

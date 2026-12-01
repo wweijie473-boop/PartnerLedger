@@ -63,7 +63,7 @@ function showAllTickets() {
         <option v-for="order in state.orders" :key="order.id" :value="order.id">订单 {{ order.id }} · {{ order.product_name }}</option>
       </select></label>
       <label v-if="!newTicket.order_id">办理厂商
-        <select v-model="newTicket.manufacturer_id" required><option value="">选择已有直购订单的厂商</option>
+        <select v-model="newTicket.manufacturer_id" required><option value="">选择合作厂商</option>
           <option v-for="partner in state.partners" :key="partner.id" :value="partner.id">{{ partner.name }}</option>
         </select>
       </label>
@@ -103,7 +103,7 @@ function showAllTickets() {
       </div>
     </details>
     <UiState v-if="!rows.length" title="暂无符合条件的工单"
-      :description="!vendor && !state.partners.length ? '完成首次直购下单后，可选择合作厂商提交工单。' : ''" />
+      :description="!vendor && !state.partners.length ? '建立厂商合作关系或产生直购订单后，可选择厂商提交工单。' : ''" />
   </section>
 </template>
 

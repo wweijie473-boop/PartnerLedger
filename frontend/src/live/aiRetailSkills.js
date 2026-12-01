@@ -117,7 +117,7 @@ export async function prepareCreateTicketSkill(ctx, { text, route }) {
     readRetailCatalog(path => bridge.request(path), retailApi + '/operations/partners'),
   ])
   if (!partners.length && !orders.length) {
-    return { message: '当前组织暂无直购合作厂商记录，完成首次直购下单后即可提交厂商服务工单。' }
+    return { message: '当前组织暂无合作厂商，建立合作关系或产生直购订单后即可提交厂商服务工单。' }
   }
   const matchedOrder = orders.find(order => text.includes(String(order.id)) || text.includes(order.product_name))
   const detail = route.slots?.note || text.replace(/^.*?(?:工单|技术支持|售后支持)[：:\s]*/u, '').trim() || text.trim()
