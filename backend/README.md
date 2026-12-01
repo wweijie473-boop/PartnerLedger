@@ -16,7 +16,7 @@
 
    `migrate` 会应用正式业务和表格工作台的两个 MySQL 迁移序列。`/readyz` 同时检查两套迁移与 Redis。只维护表格迁移时可运行 `tables-migrate`。
 
-3. 创建厂家、代理商和客户开发账号。每次先在当前进程设置 `PARTNERLEDGER_BOOTSTRAP_PASSWORD`（12–72 字节），按需替换示例名称与用户名。记录命令输出的组织 ID。
+3. 创建厂家、代理商和客户开发账号。每次先在当前进程设置 `PARTNERLEDGER_BOOTSTRAP_PASSWORD`（至少 8 个字符，UTF-8 编码最多 72 字节），按需替换示例名称与用户名。记录命令输出的组织 ID。
 
    ```powershell
    go run ./cmd/partnerledger bootstrap-org -kind MANUFACTURER -name "演示厂家" -username vendor_demo

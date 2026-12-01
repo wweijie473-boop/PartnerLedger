@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { requestApi } from './api.js'
 import { currentSession, saveSession, sessionFromCredentials } from './auth-session.js'
 import WorkspaceShell from './WorkspaceShell.vue'
@@ -32,7 +32,9 @@ const organization = ref(null)
 const username = ref('')
 const password = ref('')
 const organizationName = ref('')
-const confirmPassword = ref('')
+const showPassword = ref(false)
+const registrationErrors = reactive({ organizationName: '', username: '', password: '' })
+const signupUsernamePattern = /^[\p{L}\p{N}][\p{L}\p{N}_.-]{1,63}$/u
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 let typingAnimation
 let requestedRole
@@ -308,24 +310,30 @@ async function signIn() {
     loginError.value = error.message
   } finally {
     password.value = ''
+    showPassword.value = false
     signingIn.value = false
   }
 }
 
-async function signUp() {
+async function signUp(event) {
   if (signingIn.value) return
   loginError.value = ''
-  const size = new TextEncoder().encode(password.value).length
-  if (!entry.value || !organizationName.value.trim() || !/^[a-z0-9][a-z0-9_.-]{2,63}$/i.test(username.value.trim())) {
-    loginError.value = '请选择身份、填写组织名称，并使用 3–64 位字母、数字、点、下划线或连字符作为用户名。'
+  if (!entry.value) {
+    loginError.value = '请选择注册身份。'
     return
   }
-  if (size < 12 || size > 72) {
-    loginError.value = '密码长度须为 12–72 字节。'
-    return
-  }
-  if (password.value !== confirmPassword.value) {
-    loginError.value = '两次输入的密码不一致。'
+  const form = event.currentTarget
+  const name = organizationName.value.trim()
+  const account = username.value.trim()
+  registrationErrors.organizationName = name ? '' : '请输入组织名称。'
+  registrationErrors.username = signupUsernamePattern.test(account)
+    ? '' : '用户名须为 2–64 个字符，以文字或数字开头，可使用点、下划线或连字符。'
+  registrationErrors.password = ''
+  if (Array.from(password.value).length < 8) registrationErrors.password = '密码至少需要 8 个字符。'
+  else if (new TextEncoder().encode(password.value).length > 72) registrationErrors.password = '密码太长，请缩短后再试。'
+  if (Object.values(registrationErrors).some(Boolean)) {
+    await nextTick()
+    form.querySelector('[aria-invalid="true"]')?.focus()
     return
   }
   signingIn.value = true
@@ -333,20 +341,24 @@ async function signUp() {
     await requestApi('/api/auth/register', {
       method: 'POST',
       body: {
-        username: username.value.trim(),
+        username: account,
         password: password.value,
-        organization_name: organizationName.value.trim(),
+        organization_name: name,
         organization_kind: organizationKinds[entry.value],
       },
     })
     password.value = ''
-    confirmPassword.value = ''
+    showPassword.value = false
     mode.value = 'login'
     history.replaceState(null, '', identityLink('login'))
     document.title = accessTitle.value + ' · 渠智链'
     accessNotice.value = '注册成功，请用刚创建的账号登录。'
   } catch (error) {
-    loginError.value = error.message
+    if (error.code === 'username_unavailable') {
+      registrationErrors.username = error.message
+      await nextTick()
+      form.querySelector('[aria-invalid="true"]')?.focus()
+    } else loginError.value = error.message
   } finally {
     signingIn.value = false
   }
@@ -417,7 +429,7 @@ function openOpportunity(id = '', projectId = '') {
     <section class="access-form-wrap" aria-labelledby="access-title">
       <h1 id="access-title">{{ accessTitle }}</h1>
       <UiCard class="access-panel">
-        <form class="form-grid" aria-labelledby="access-title" @input="animateTyping" @submit.prevent="isRegister ? signUp() : signIn()">
+        <form class="form-grid" aria-labelledby="access-title" @input="animateTyping" @submit.prevent="isRegister ? signUp($event) : signIn()">
           <fieldset class="access-roles" :disabled="signingIn">
             <legend>选择身份</legend>
             <div class="access-role-options">
@@ -427,17 +439,19 @@ function openOpportunity(id = '', projectId = '') {
               </label>
             </div>
           </fieldset>
-          <UiField v-if="isRegister" label="组织名称" hint="注册会创建一个独立组织。" required v-slot="{ control }">
-            <input v-bind="control" v-model="organizationName" autocomplete="organization" maxlength="150" required />
+          <UiField v-if="isRegister" label="组织名称" hint="注册会创建一个独立组织。" :error="registrationErrors.organizationName" required v-slot="{ control }">
+            <input v-bind="control" v-model="organizationName" autocomplete="organization" maxlength="150" :readonly="signingIn" required @input="registrationErrors.organizationName = ''" />
           </UiField>
-          <UiField label="用户名" required v-slot="{ control }">
-            <input v-bind="control" v-model="username" autocomplete="username" maxlength="64" autocapitalize="none" required />
+          <UiField label="用户名" :hint="isRegister ? '支持中文、字母和数字。' : ''" :error="registrationErrors.username" required v-slot="{ control }">
+            <input v-bind="control" v-model="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+              :readonly="signingIn" required @input="registrationErrors.username = ''" />
           </UiField>
-          <UiField label="密码" :hint="isRegister ? '12–72 字节' : ''" required v-slot="{ control }">
-            <input v-bind="control" v-model="password" type="password" :autocomplete="isRegister ? 'new-password' : 'current-password'" maxlength="72" required />
-          </UiField>
-          <UiField v-if="isRegister" label="确认密码" required v-slot="{ control }">
-            <input v-bind="control" v-model="confirmPassword" type="password" autocomplete="new-password" maxlength="72" required />
+          <UiField label="密码" :hint="isRegister ? '至少 8 个字符，支持粘贴。' : ''" :error="registrationErrors.password" required v-slot="{ control }">
+            <div class="access-password-control">
+              <input v-bind="control" v-model="password" :type="showPassword ? 'text' : 'password'" :autocomplete="isRegister ? 'new-password' : 'current-password'"
+                autocapitalize="none" autocorrect="off" spellcheck="false" :readonly="signingIn" required @input="registrationErrors.password = ''" />
+              <UiButton :aria-controls="control.id" @click="showPassword = !showPassword">{{ showPassword ? '隐藏密码' : '显示密码' }}</UiButton>
+            </div>
           </UiField>
           <p v-if="loginError" class="form-error" role="alert">{{ loginError }}</p>
           <p v-if="accessNotice" class="access-notice" role="status">{{ accessNotice }}</p>

@@ -21,12 +21,14 @@ import (
 )
 
 const SessionTTL = 12 * time.Hour
+const minimumRegistrationPasswordLength = 8
+const maximumBcryptPasswordBytes = 72
 
 var (
 	ErrCredentials  = errors.New("invalid credentials")
 	ErrSession      = errors.New("invalid session")
 	ErrRegistration = errors.New("invalid registration")
-	usernameFormat  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,63}$`)
+	usernameFormat  = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}_.-]{1,63}$`)
 )
 
 type Service struct {
@@ -49,10 +51,10 @@ func CreateOrganization(ctx context.Context, db *gorm.DB, name, kind, username, 
 		return 0, fmt.Errorf("%w: organization kind must be MANUFACTURER, RESELLER or CUSTOMER", ErrRegistration)
 	}
 	if !usernameFormat.MatchString(username) {
-		return 0, fmt.Errorf("%w: username must contain 3 to 64 letters, digits, dots, underscores or hyphens", ErrRegistration)
+		return 0, fmt.Errorf("%w: username must start with a letter or number and contain 2 to 64 supported characters", ErrRegistration)
 	}
-	if len(password) < 12 || len(password) > 72 {
-		return 0, fmt.Errorf("%w: password must contain 12 to 72 bytes", ErrRegistration)
+	if utf8.RuneCountInString(password) < minimumRegistrationPasswordLength || len(password) > maximumBcryptPasswordBytes {
+		return 0, fmt.Errorf("%w: password must contain at least %d characters and fit in %d UTF-8 bytes", ErrRegistration, minimumRegistrationPasswordLength, maximumBcryptPasswordBytes)
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -91,7 +93,7 @@ func LinkCustomer(ctx context.Context, db *gorm.DB, customerID, resellerID uint6
 func (s *Service) Login(ctx context.Context, username, password string) (data.User, string, error) {
 	var user data.User
 	name := normalize(username)
-	if !usernameFormat.MatchString(name) || len(password) == 0 || len(password) > 72 {
+	if !usernameFormat.MatchString(name) || len(password) == 0 || len(password) > maximumBcryptPasswordBytes {
 		return user, "", ErrCredentials
 	}
 	err := s.db.WithContext(ctx).Preload("Organization").Where("username = ?", name).First(&user).Error

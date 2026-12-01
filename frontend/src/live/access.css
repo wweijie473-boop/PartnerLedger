@@ -49,6 +49,8 @@
   caret-color: var(--ui-link);
 }
 .access-panel :deep(.ui-field input:autofill) { box-shadow: inset 0 0 0 100px var(--ui-surface-muted); }
+.access-password-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.access-password-control input { min-width: 0; padding: 7px var(--ui-space-3); }
 .access-roles { display: block; min-width: 0; padding: 0; margin: 0; border: 0; }
 .access-roles legend { padding: 0; margin-bottom: 6px; font-size: 13px; }
 .access-role-options {
