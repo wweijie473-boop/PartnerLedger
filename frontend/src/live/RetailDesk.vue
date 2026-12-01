@@ -20,6 +20,8 @@ const pricing = props.mode === 'pricing'
 const ledger = ['retail-orders', 'commission', 'manufacturer-receipts', 'manufacturer-settlements'].includes(props.mode)
 const vendor = props.role === 'vendor'
 const dealer = props.role === 'dealer'
+const isCustomerOrderView = props.role === 'customer' && props.mode === 'retail-orders'
+const customerOrderDetail = isCustomerOrderView && orderID !== null
 const capable = /^[a-f0-9]{32}$/.test(code)
 const storefront = '/retail-store?' + new URLSearchParams({ code })
 const checkoutMode = assisted || props.mode === 'retail-orders' && dealer ? 'assisted' : 'checkout'
@@ -60,8 +62,15 @@ const labels = {
 const tones = { confirmation: 'warning', payment: 'warning', paid: 'success', settlement: 'info', settled: 'success', declined: 'neutral' }
 const makers = computed(() => [...new Map(offers.value.map(o => [o.manufacturer_id, o.manufacturer])).entries()])
 const selected = computed(() => offers.value.find(o => o.product_id === product.value))
+const detailOrder = computed(() => orders.value[0])
 const total = computed(() => selected.value && Number.isInteger(quantity.value) ? selected.value.unit_cents * quantity.value : 0)
 const money = value => formatCents(BigInt(value))
+const orderDateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short',
+})
+const orderTime = value => value ? orderDateTime.format(new Date(value)) : '—'
+const expiryText = order => order.renewal_due_on || (order.annual && !order.paid_at && order.status !== 'declined'
+  ? '厂商确认收款后生成' : '暂无到期日期')
 const settlementView = ['commission', 'manufacturer-settlements'].includes(props.mode)
 const receiptView = props.mode === 'manufacturer-receipts'
 const statusOptions = Object.entries(labels).filter(([key]) => {
@@ -290,7 +299,7 @@ function advance(row, action, refValue) {
 </script>
 
 <template>
-    <header class="page-heading"><h1>{{ title }}</h1><UiButton compact variant="text" :disabled="loading || busy" @click="load">刷新</UiButton></header>
+    <header class="page-heading"><h1>{{ customerOrderDetail ? '订单详情' : title }}</h1><UiButton compact variant="text" :disabled="loading || busy" @click="load">刷新</UiButton></header>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <UiButton v-if="orderID !== null" compact @click="emit('navigate', mode)">查看全部订单</UiButton>
@@ -354,6 +363,30 @@ function advance(row, action, refValue) {
       <UiState v-else-if="!pendingCheckout" :title="assisted && !customers.length ? '暂无关联客户' : '该入口暂无可订购产品'" />
     </UiCard>
 
+    <template v-else-if="customerOrderDetail">
+      <UiCard v-if="detailOrder" class="retail-order-detail" :title="detailOrder.product_name" :description="'订单 ' + detailOrder.id">
+        <template #actions><UiBadge :tone="tones[detailOrder.status]" dot>{{ labels[detailOrder.status] }}</UiBadge></template>
+        <dl class="retail-order-facts">
+          <div><dt>软件版本</dt><dd>{{ detailOrder.product_version || '—' }}</dd></div>
+          <div><dt>软件厂商</dt><dd>{{ detailOrder.manufacturer }}</dd></div>
+          <div><dt>代理商</dt><dd>{{ detailOrder.reseller || '—' }}</dd></div>
+          <div><dt>订单来源</dt><dd>{{ detailOrder.source === 'assisted' ? '代理商代下单' : '推广获客' }}</dd></div>
+          <div><dt>订购数量</dt><dd>{{ detailOrder.quantity }} 份</dd></div>
+          <div><dt>订购单价</dt><dd>{{ detailOrder.unit_cents == null ? '—' : money(detailOrder.unit_cents) }}</dd></div>
+          <div><dt>订单金额</dt><dd><strong>{{ money(detailOrder.total_cents) }}</strong></dd></div>
+          <div><dt>下单时间</dt><dd>{{ orderTime(detailOrder.created_at) }}</dd></div>
+          <div><dt>厂商确认收款时间</dt><dd>{{ detailOrder.paid_at ? orderTime(detailOrder.paid_at) : '尚未确认收款' }}</dd></div>
+          <div><dt>授权到期日</dt><dd><strong>{{ expiryText(detailOrder) }}</strong></dd></div>
+        </dl>
+        <p v-if="detailOrder.status === 'payment'" class="retail-actions muted">请按厂商提供的方式付款，完成后由厂商确认收款。</p>
+        <div v-if="detailOrder.status === 'confirmation'" class="retail-actions">
+          <UiButton compact variant="primary" :disabled="busy" @click="advance(detailOrder,'confirm')">确认订单</UiButton>
+          <UiButton compact :disabled="busy" @click="advance(detailOrder,'decline')">拒绝</UiButton>
+        </div>
+      </UiCard>
+      <UiState v-else title="订单不存在或当前组织无权查看" />
+    </template>
+
     <template v-else-if="ledger">
       <p v-if="vendor || dealer" class="muted">{{ vendor && receiptView ? '核对客户已付金额和凭证后登记收款，订单佣金会进入代理商结算台账。' : vendor ? '核对代理商、佣金金额和催办记录后，登记转账凭证。' : '厂商确认收款后可查看待结算金额，每笔订单每 24 小时可催结算一次。' }}</p>
       <section v-if="summary" class="metric-grid workspace-finance-metrics" aria-label="结算概况">
@@ -367,12 +400,16 @@ function advance(row, action, refValue) {
           <label v-if="orderID === null" class="retail-filter">订单状态 <select v-model="status" :disabled="busy" @change="load"><option value="">全部</option><option v-for="[value,label] in statusOptions" :key="value" :value="value">{{ label }}</option></select></label>
         </header>
       <div v-if="orders.length" class="table-scroll"><table class="workspace-record-table" role="table">
-        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">订单和产品</th><th scope="col" role="columnheader">交易方</th><th scope="col" role="columnheader">来源</th><th scope="col" role="columnheader">金额</th><th v-if="vendor || dealer" scope="col" role="columnheader">佣金</th><th scope="col" role="columnheader">状态与办理</th></tr></thead>
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">订单和产品</th><th scope="col" role="columnheader">交易方</th><th scope="col" role="columnheader">来源</th><th scope="col" role="columnheader">金额</th><th v-if="isCustomerOrderView" scope="col" role="columnheader">下单与到期</th><th v-if="vendor || dealer" scope="col" role="columnheader">佣金</th><th scope="col" role="columnheader">状态与办理</th></tr></thead>
         <tbody role="rowgroup"><tr v-for="row in orders" :key="row.id" role="row">
           <td role="cell"><strong>{{ row.product_name }}</strong><small>订单 {{ row.id }} · {{ row.product_version }} · {{ row.quantity }} 份</small></td>
           <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">交易方</span>{{ vendor ? row.reseller : row.manufacturer }}<small v-if="vendor || dealer">{{ row.customer }}</small></td>
           <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">来源</span>{{ row.source === 'assisted' ? '帮客户下单' : '推广获客' }}</td>
           <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">金额</span>{{ money(row.total_cents) }}</td>
+          <td v-if="isCustomerOrderView" role="cell">
+            <span class="workspace-mobile-label" aria-hidden="true">下单与到期</span>
+            <span>下单 {{ orderTime(row.created_at) }}</span><small>到期 {{ expiryText(row) }}</small>
+          </td>
           <td v-if="vendor || dealer" role="cell"><span class="workspace-mobile-label" aria-hidden="true">佣金</span><template v-if="row.commission && row.paid_at">{{ money(row.commission.cents) }} <small>{{ row.commission.rate_bps / 100 }}%</small></template><span v-else>{{ row.status === 'declined' ? '—' : '待收款' }}</span></td>
           <td class="retail-state workspace-record-action" role="cell">
             <UiBadge :tone="tones[row.status]" dot>{{ labels[row.status] }}</UiBadge>
@@ -386,6 +423,9 @@ function advance(row, action, refValue) {
             </div>
             <small v-if="role === 'customer' && row.status === 'payment'">请按厂商提供的方式付款，完成后由厂商确认收款。</small>
             <div v-if="role === 'customer' && row.status === 'confirmation'" class="retail-actions"><UiButton compact :disabled="busy" @click="advance(row,'confirm')">确认订单</UiButton> <UiButton compact :disabled="busy" @click="advance(row,'decline')">拒绝</UiButton></div>
+            <div v-if="isCustomerOrderView" class="retail-actions">
+              <UiButton compact variant="text" :aria-label="'查看详情 · 订单 ' + row.id" @click="emit('navigate', mode, { order_id: row.id })">查看详情</UiButton>
+            </div>
             <UiButton v-if="dealer && settlementView && row.status === 'settlement'" compact class="retail-actions" :disabled="busy || !canRemind(row)" @click="advance(row,'remind')">{{ canRemind(row) ? '催结算' : '已催结算' }}</UiButton>
             <template v-if="vendor && ((receiptView && row.status === 'payment') || (settlementView && row.status === 'settlement'))">
               <div v-if="actionOrder !== row.id" class="retail-actions">
@@ -417,5 +457,10 @@ input:not([type=checkbox]),select { width:100%; min-width:0; padding:7px 10px; b
 .retail-qr input { display:block; margin-block:10px; }
 .retail-actions { margin-top:6px; }
 .retail-state { min-width: 170px; }
+.retail-order-detail { margin-top: 16px; }
+.retail-order-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; }
+.retail-order-facts > div { padding: 10px 12px; background: var(--ui-surface-muted); overflow-wrap: anywhere; }
+.retail-order-facts dt { color: var(--ui-ink-muted); font-size: 12px; }
+.retail-order-facts dd { margin: 4px 0 0; }
 @media (max-width: 760px) { .retail-state { min-width: 0; } }
 </style>

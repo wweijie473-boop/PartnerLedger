@@ -89,6 +89,7 @@ type retailOrderRow struct {
 	Manufacturer string            `json:"manufacturer"`
 	Reseller     string            `json:"reseller"`
 	Customer     string            `json:"customer"`
+	RenewalDueOn *string           `json:"renewal_due_on" gorm:"column:authorization_due_on"`
 	TotalCents   uint64            `json:"total_cents" gorm:"-"`
 	Commission   *retailCommission `json:"commission,omitempty" gorm:"-"`
 	Receipt      *string           `json:"receipt_ref,omitempty" gorm:"-"`
@@ -308,7 +309,8 @@ func (s server) listRetailOrders(c *gin.Context) {
 	}
 	items := make([]retailOrderRow, 0)
 	query := db.Table("pl_retail_orders AS orders").
-		Select("orders.*, maker.name AS manufacturer, partner.name AS reseller, client.name AS customer").
+		Select(`orders.*, maker.name AS manufacturer, partner.name AS reseller, client.name AS customer,
+			DATE_FORMAT(orders.renewal_due_on, '%Y-%m-%d') AS authorization_due_on`).
 		Joins("JOIN pl_organizations AS maker ON maker.id = orders.manufacturer_id").
 		Joins("JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
 		Joins("JOIN pl_organizations AS client ON client.id = orders.customer_id").

@@ -116,9 +116,16 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 	if list.Items[1].Status != "paid" || list.Items[1].Commission != nil || list.Items[1].Receipt != nil || list.Items[1].Payout != nil {
 		t.Fatal("customers should see their payment status without the partner commission")
 	}
+	paid := list.Items[1]
+	if paid.CreatedAt.IsZero() || paid.PaidAt == nil || paid.RenewalDueOn == nil || *paid.RenewalDueOn != annualExpiry(*paid.PaidAt) {
+		t.Fatalf("customer order is missing the purchase or authorization date: %+v", paid)
+	}
 	request("GET", base+"/orders?order_id="+proxy.ID, customer, "", 200, &list)
 	if len(list.Items) != 1 || fmt.Sprint(list.Items[0].ID) != proxy.ID {
 		t.Fatal("the assigned customer should be able to open their assisted order directly")
+	}
+	if list.Items[0].PaidAt != nil || list.Items[0].RenewalDueOn != nil {
+		t.Fatal("an unpaid order must not have a purchase confirmation or expiration date")
 	}
 	request("GET", base+"/orders?order_id="+proxy.ID, otherDealer, "", 200, &list)
 	if len(list.Items) != 0 {
