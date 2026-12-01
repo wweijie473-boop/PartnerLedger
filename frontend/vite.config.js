@@ -5,6 +5,7 @@ const carbonElements = new Set([
   'cds-tag', 'cds-search', 'cds-inline-notification', 'cds-table-skeleton',
   'cds-header-nav', 'cds-header-nav-item', 'cds-select', 'cds-select-item',
   'cds-breadcrumb', 'cds-breadcrumb-item', 'cds-breadcrumb-link', 'cds-button',
+  'cds-tile', 'cds-clickable-tile', 'cds-link',
 ])
 
 export default defineConfig({

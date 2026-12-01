@@ -26,7 +26,6 @@
 .carbon-projects .live-project-pagination { padding-inline: 16px; }
 
 @container project-workspace (max-width: 700px) {
-  .carbon-projects .live-project-actions { margin-left: 0; }
   .carbon-projects :is(.project-scopes button, .project-filters select, .ui-button) { min-height: 44px; }
   .carbon-projects .project-scopes button { padding-inline: 9px; }
 }

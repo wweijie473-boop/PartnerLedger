@@ -3,7 +3,6 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, react
 import { requestApi } from './api.js'
 import { currentSession, saveSession, sessionFromCredentials } from './auth-session.js'
 import CarbonPageHeader from './ui/CarbonPageHeader.vue'
-import WorkspaceShortcuts from './WorkspaceShortcuts.vue'
 import { effectiveMemberRole, memberRoleLabels, workspacePages, workspaceShortcuts } from './workspaceNavigation.js'
 import AiWorkspace from './live/AiWorkspace.vue'
 import RoleAiWorkspace from './live/RoleAiWorkspace.vue'
@@ -52,7 +51,11 @@ const isManufacturer = computed(() => organization.value?.kind === 'MANUFACTURER
 const isDealer = computed(() => organization.value?.kind === 'RESELLER')
 const isCustomer = computed(() => organization.value?.kind === 'CUSTOMER')
 const kindLabel = computed(() => portal.value?.label || '')
+const overviewDescription = computed(() => isManufacturer.value ? '接收渠道询价，回复资料问题并记录能力缺口。'
+  : isDealer.value ? '接收客户需求、发起厂商询价并跟进双方回复。' : '提交采购需求，向经办代理商补充资料并查看进度。')
 const WorkspaceShell = defineAsyncComponent(() => import('./WorkspaceShell.vue'))
+const WorkspaceAlerts = defineAsyncComponent(() => import('./WorkspaceAlerts.vue'))
+const WorkspaceShortcuts = defineAsyncComponent(() => import('./WorkspaceShortcuts.vue'))
 const DealerPage = defineAsyncComponent(() => import('./DealerPage.vue'))
 const ProductCatalog = defineAsyncComponent(() => import('./live/ProductCatalog.vue'))
 const LiveProjects = defineAsyncComponent(() => import('./live/LiveProjects.vue'))
@@ -485,7 +488,7 @@ function openOpportunity(id = '', projectId = '') {
   </main>
 
   <WorkspaceShell v-else :role="entry" :nav="navigation" :view="view" :organization="organization.name"
-    :class="{ 'carbon-ui': view !== 'overview' && currentPage?.group !== 'ai' }"
+    :class="{ 'carbon-ui': currentPage?.group !== 'ai' }"
     :account-label="user.username" environment="正式工作台" :badges="badgeState.pages" @navigate="navigate" @account="navigate('account')">
     <div v-if="liveToast" class="live-sse-toast" role="status" aria-live="polite">
       <span class="live-sse-dot" aria-hidden="true" />
@@ -504,26 +507,11 @@ function openOpportunity(id = '', projectId = '') {
       :view="view" :title="currentPage.label" :role="entry" :identity="user.id" :request="authenticated" @navigate="navigate" />
     <DealerPage v-else-if="currentPage?.source === 'utility'" :key="view" :view="view" :title="currentPage.label" :request="authenticated" @navigate="navigate" @project="openProject" />
     <template v-else-if="view === 'overview'">
-      <section v-if="badgeState.items.length" class="live-todo-banner" aria-label="跨端协同待办提醒">
-        <div class="live-todo-head">
-          <UiIcon name="workflow" :size="18" />
-          <strong>跨端协同待办（{{ badgeState.total }}）</strong>
-        </div>
-        <div class="live-todo-pills">
-          <button v-for="alert in badgeState.items" :key="alert.view" type="button" class="live-todo-pill" @click="navigate(alert.view)">
-            <span>{{ alert.description }}</span>
-            <UiIcon name="forward" :size="14" />
-          </button>
-        </div>
-      </section>
       <LiveProjects :key="navigationRevision" overview :request="authenticated" :role="entry" :organization-id="organization.id" :user-id="user.id"
+        :overview-heading="{ title: kindLabel + '工作台', eyebrow: organization.name, description: overviewDescription }"
         @open-project="openProject" @open-list="(scope, create) => navigate('projects', create ? { scope, create: '1' } : { scope })">
-        <template #heading>
-          <div>
-            <p class="workspace-kicker">{{ organization.name }}</p>
-            <h1>{{ kindLabel }}工作台</h1>
-            <p class="muted">{{ isManufacturer ? '接收渠道询价，回复资料问题并记录能力缺口。' : isDealer ? '接收客户需求、发起厂商询价并跟进双方回复。' : '提交采购需求，向经办代理商补充资料并查看进度。' }}</p>
-          </div>
+        <template #summary>
+          <WorkspaceAlerts v-if="badgeState.items.length" :items="badgeState.items" :total="badgeState.total" @navigate="navigate" />
         </template>
       </LiveProjects>
       <WorkspaceShortcuts :pages="shortcuts" @navigate="navigate" />
@@ -613,41 +601,6 @@ function openOpportunity(id = '', projectId = '') {
 .live-account-facts dt { color: var(--ui-ink-muted); }
 .live-account-facts dd { margin: 0; overflow-wrap: anywhere; }
 .live-feedback { margin-block: 8px; }
-.live-todo-banner {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 18px;
-  padding: 12px 14px;
-  border: 1px solid #d5e4ff;
-  border-radius: var(--ui-radius-md);
-  background: linear-gradient(180deg, #f5f9ff 0%, #eef5ff 100%);
-}
-.live-todo-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #15315e;
-  font-size: 14px;
-}
-.live-todo-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.live-todo-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border: 1px solid #bfd6ff;
-  border-radius: 999px;
-  background: #ffffff;
-  color: var(--ui-link);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.live-todo-pill:hover { background: var(--ui-accent-bg); border-color: var(--ui-accent); }
 .live-linked-list {
   display: grid;
   gap: 8px;

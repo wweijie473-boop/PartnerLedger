@@ -115,8 +115,8 @@ export function workspaceShortcuts(navigation, role) {
   return navigation.filter(page => !page.direct && page.shortcut?.includes(role))
 }
 
-export function workspaceViewHref(view) {
-  return location.pathname + '?' + new URLSearchParams({ view })
+export function workspaceViewHref(view, params = {}) {
+  return location.pathname + '?' + new URLSearchParams({ view, ...params })
 }
 
 export function followWorkspaceLink(event, navigate) {

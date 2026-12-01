@@ -1,5 +1,6 @@
 <script setup>
-import { UiBadge, UiIcon } from '../ui/index.js'
+import { UiIcon } from '../ui/index.js'
+import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { statusTone } from '../ui/statusTone.js'
 
 defineProps({ projects: { type: Array, required: true }, showCustomer: Boolean })
@@ -17,7 +18,7 @@ defineEmits(['open'])
           <strong>{{ item.title }}</strong>
           <small>编号 {{ item.id }}<template v-if="showCustomer && item.customerName"> · {{ item.customerName }}</template><span v-if="item.dueDate" class="project-date"> · 目标日期 <time :datetime="item.dueDate">{{ item.dueDate }}</time></span></small>
         </span>
-        <UiBadge class="project-status" :tone="statusTone(item.stage)" dot>{{ item.stageLabel }}</UiBadge>
+        <CarbonStatusTag class="project-status" :tone="statusTone(item.stage)">{{ item.stageLabel }}</CarbonStatusTag>
         <span class="project-next">{{ item.nextStep }}</span>
         <span class="project-open">{{ item.isTodo ? '去处理' : '查看' }} <UiIcon name="chevron-right" :size="14" /></span>
       </button>
@@ -47,7 +48,7 @@ defineEmits(['open'])
   color: var(--ui-ink);
   text-align: left;
 }
-.project-row:hover, .project-row:focus-visible { background: var(--ui-accent-bg); }
+.project-row:hover, .project-row:focus-visible { background: var(--ui-surface-hover); }
 .project-row:focus-visible { outline-offset: -2px; }
 .project-name, .project-next { min-width: 0; overflow-wrap: anywhere; }
 .project-name strong, .project-name small { display: block; }

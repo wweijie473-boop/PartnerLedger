@@ -1,10 +1,11 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElDialog } from 'element-plus'
-import { UiButton, UiField, UiState, UiMetricCard } from '../ui/index.js'
+import { UiButton, UiField, UiState } from '../ui/index.js'
 import CarbonTableLoading from '../ui/CarbonTableLoading.vue'
 import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import CarbonParentLink from '../ui/CarbonParentLink.vue'
+import CarbonWorkspaceTile from '../ui/CarbonWorkspaceTile.vue'
 import { workspaceViewHref } from '../workspaceNavigation.js'
 import ProjectDetail from '../channel/ProjectDetail.vue'
 import ProjectFilters from '../channel/ProjectFilters.vue'
@@ -20,7 +21,7 @@ import { vPageFade } from '../ui/pageFade.js'
 import '../channel/workspace.css'
 import './carbon-projects.css'
 
-const props = defineProps({ request: Function, role: String, organizationId: String, userId: String, overview: Boolean })
+const props = defineProps({ request: Function, role: String, organizationId: String, userId: String, overview: Boolean, overviewHeading: Object })
 const emit = defineEmits(['capture-opportunity', 'open-opportunity', 'open-project', 'open-list', 'prepare-inquiry'])
 const repo = createHttpProjectRepository(props.request)
 const journal = createProjectWriteJournal(repo, props.organizationId, props.userId)
@@ -43,6 +44,11 @@ const overviewMetrics = {
   dealer: ['客户项目', '待我跟进', '协作方处理中'],
   vendor: ['渠道询价', '待厂商处理', '协作方处理中'],
 }
+const metricScopes = [
+  { scope: 'all', icon: 'request' },
+  { scope: 'mine', icon: 'activity' },
+  { scope: 'partners', icon: 'time' },
+]
 const listTitle = computed(() => props.role === 'vendor' ? '渠道询价' : props.role === 'customer' ? '我的采购项目' : '客户项目')
 const listScope = () => {
   const value = projectParams().get('scope')
@@ -331,29 +337,23 @@ onUnmounted(() => {
 
 <template>
   <section v-page-fade.changes="selected" :class="{ 'carbon-projects': !overview && !selected }">
-    <header v-if="overview" class="page-heading">
-      <slot name="heading" />
-      <div class="workspace-actions live-project-actions">
-        <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
-        <UiButton v-if="!selected && !loading && role !== 'vendor'" icon="add" variant="primary"
-          @click="emit('open-list', 'all', true)">建立项目</UiButton>
-      </div>
-    </header>
-    <CarbonPageHeader v-else-if="!selected" :title="listTitle" description="需求、询价和补充资料按同一项目流转。">
+    <CarbonPageHeader v-if="!selected" v-bind="overview ? overviewHeading : { title: listTitle, description: '需求、询价和补充资料按同一项目流转。' }">
       <template #actions>
         <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
-        <UiButton v-if="!loading && role !== 'vendor'" icon="add" variant="primary" @click="openAction('create')">建立项目</UiButton>
+        <UiButton v-if="!loading && role !== 'vendor'" icon="add" variant="primary"
+          @click="overview ? emit('open-list', 'all', true) : openAction('create')">建立项目</UiButton>
       </template>
     </CarbonPageHeader>
     <p v-if="notice" class="live-feedback" role="status">{{ notice }}</p>
     <template v-if="overview">
+      <slot name="summary" />
       <UiState v-if="loading" state="loading" title="正在读取项目待办" />
       <UiState v-else-if="loadError" state="error" title="项目待办暂不可用" :description="loadError"><UiButton @click="refreshProgress">重新载入</UiButton></UiState>
       <template v-else>
-        <section class="metric-grid workspace-overview-metrics" aria-label="协作数据">
-          <UiMetricCard :label="overviewMetrics[role][0]" :value="counts.all" icon="request" interactive @click="$emit('open-list', 'all')" />
-          <UiMetricCard :label="overviewMetrics[role][1]" :value="counts.mine" icon="activity" tone="brand" interactive @click="$emit('open-list', 'mine')" />
-          <UiMetricCard :label="overviewMetrics[role][2]" :value="counts.partners" icon="time" interactive @click="$emit('open-list', 'partners')" />
+        <section class="overview-project-metrics" aria-label="协作数据">
+          <CarbonWorkspaceTile v-for="({ scope: metricScope, icon }, index) in metricScopes" :key="metricScope"
+            :href="workspaceViewHref('projects', { scope: metricScope })" :label="overviewMetrics[role][index]" :icon="icon" :value="counts[metricScope]"
+            @navigate="emit('open-list', metricScope)" />
         </section>
         <ProjectPriority :projects="rows" :show-customer="role === 'dealer'"
           @open="item => $emit('open-project', item.id, 'mine')" @show-all="$emit('open-list', 'mine')" />
@@ -366,7 +366,7 @@ onUnmounted(() => {
       </UiState>
       <ProjectDetail v-else-if="detail" :project="detail" :role="role" :products="products" live @action="openAction">
         <template #back>
-          <CarbonParentLink :href="workspaceViewHref('projects') + '&scope=' + scope" @back="returnToList">{{ listTitle }}</CarbonParentLink>
+          <CarbonParentLink :href="workspaceViewHref('projects', { scope })" @back="returnToList">{{ listTitle }}</CarbonParentLink>
         </template>
         <template #toolbar>
           <UiButton v-if="role === 'dealer' && detail.actions.includes('submitInquiry')" variant="text" icon="ai" :disabled="busy"
@@ -424,11 +424,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.live-project-actions { margin-left: auto; }
+.overview-project-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-2); }
 .live-feedback { margin-block: 8px; color: var(--ui-ink-secondary); }
 .workspace-section > .ui-state { border-top: 1px solid var(--ui-border); }
 .live-project-pagination { padding: 12px 0; align-items: center; }
-@media (max-width: 540px) {
-  .live-project-actions { margin-left: 0; }
-}
 </style>

@@ -155,8 +155,4 @@ main.workspace-content .workspace-finance-metrics strong { overflow-wrap: anywhe
 
 @media (max-width: 540px) {
   main.workspace-content { --ui-text-display: 22px; --ui-control-height: 36px; }
-  main.workspace-content .workspace-overview-metrics {
-    grid-template-columns: repeat(auto-fill, minmax(min(105px, 100%), 1fr));
-    gap: 8px;
-  }
 }
