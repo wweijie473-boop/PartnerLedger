@@ -13,6 +13,9 @@ type Config struct {
 	DeepSeekEndpoint string
 	DeepSeekAPIKey   string
 	DeepSeekModel    string
+	MaaSEndpoint     string
+	MaaSAPIKey       string
+	MaaSModel        string
 }
 
 func Load() Config {
@@ -24,6 +27,9 @@ func Load() Config {
 		DeepSeekEndpoint: os.Getenv("PARTNERLEDGER_DEEPSEEK_ENDPOINT"),
 		DeepSeekAPIKey:   os.Getenv("DEEPSEEK_API_KEY"),
 		DeepSeekModel:    envOr("PARTNERLEDGER_DEEPSEEK_MODEL", "deepseek-flash"),
+		MaaSEndpoint:     os.Getenv("PARTNERLEDGER_MAAS_ENDPOINT"),
+		MaaSAPIKey:       os.Getenv("PARTNERLEDGER_MAAS_API_KEY"),
+		MaaSModel:        os.Getenv("PARTNERLEDGER_MAAS_MODEL"),
 	}
 }
 

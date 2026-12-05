@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -149,7 +150,12 @@ func run(args []string) error {
 		return err
 	}
 	gin.SetMode(gin.ReleaseMode)
-	parser := ai.NewProvider(cfg.DeepSeekEndpoint, cfg.DeepSeekAPIKey, cfg.DeepSeekModel)
+	deepSeek := ai.NewProvider(cfg.DeepSeekEndpoint, cfg.DeepSeekAPIKey, cfg.DeepSeekModel)
+	var parser api.RequirementParser = deepSeek
+	if strings.TrimSpace(cfg.MaaSAPIKey) != "" {
+		maas := ai.NewMaaSProvider(cfg.MaaSEndpoint, cfg.MaaSAPIKey, cfg.MaaSModel)
+		parser = ai.NewWorkspaceProvider(maas, deepSeek)
+	}
 	return serve(cfg.HTTPAddr, api.New(db, sqlDB, cache, parser))
 }
 

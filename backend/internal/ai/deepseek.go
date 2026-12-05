@@ -126,6 +126,7 @@ type DeepSeek struct {
 	client             *http.Client
 	endpoint           string
 	apiKey             string
+	omitResponseFormat bool
 	models             []string
 	audioModels        []string
 	now                func() time.Time
@@ -136,6 +137,18 @@ type DeepSeek struct {
 
 func NewDeepSeek(apiKey, model string) *DeepSeek {
 	return NewProvider("", apiKey, model)
+}
+
+func NewMaaSProvider(endpoint, apiKey, model string) *DeepSeek {
+	if strings.TrimSpace(endpoint) == "" {
+		endpoint = "https://api.modelarts-maas.com/v2/chat/completions"
+	}
+	if strings.TrimSpace(model) == "" {
+		model = "deepseek-v4.1-flash-1017"
+	}
+	provider := NewProvider(endpoint, apiKey, model)
+	provider.omitResponseFormat = true
+	return provider
 }
 
 func NewProvider(endpoint, apiKey, model string) *DeepSeek {
@@ -552,14 +565,16 @@ func (d *DeepSeek) invokePayload(ctx context.Context, model string, messages []a
 	payload := struct {
 		Model          string            `json:"model"`
 		Messages       []any             `json:"messages"`
-		ResponseFormat map[string]string `json:"response_format"`
+		ResponseFormat map[string]string `json:"response_format,omitempty"`
 		MaxTokens      int               `json:"max_tokens"`
 		Thinking       map[string]string `json:"thinking,omitempty"`
 	}{
-		Model:          model,
-		Messages:       messages,
-		ResponseFormat: map[string]string{"type": "json_object"},
-		MaxTokens:      maxTokens,
+		Model:     model,
+		Messages:  messages,
+		MaxTokens: maxTokens,
+	}
+	if !d.omitResponseFormat {
+		payload.ResponseFormat = map[string]string{"type": "json_object"}
 	}
 	if disableThinking {
 		payload.Thinking = map[string]string{"type": "disabled"}
