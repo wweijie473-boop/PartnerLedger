@@ -1,3 +1,5 @@
+import { newRequestId } from '../requestId.js'
+
 const base = '/api/channel/v1/projects'
 
 function yuan(value) {
@@ -59,10 +61,10 @@ export function createHttpProjectRepository(request) {
       }
       return page
     },
-    create(payload, requestId = crypto.randomUUID()) {
+    create(payload, requestId = newRequestId()) {
       return post(base, payload, requestId)
     },
-    act(id, action, payload, revision, requestId = crypto.randomUUID()) {
+    act(id, action, payload, revision, requestId = newRequestId()) {
       const data = ['channelQuote', 'salesQuote'].includes(action)
         ? { ...payload, lines: payload.lines.map(line => ({ ...line, unitPrice: yuan(line.unitPrice) })) }
         : payload

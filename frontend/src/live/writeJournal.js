@@ -1,4 +1,5 @@
 import { shallowReactive } from 'vue'
+import { newRequestId } from '../requestId.js'
 
 export function createWriteJournal(key, execute, storage) {
   const state = shallowReactive({ job: null, busy: false, error: '' })
@@ -35,7 +36,7 @@ export function createWriteJournal(key, execute, storage) {
     state, retry,
     async run(kind, input) {
       if (state.job || state.busy) throw new Error('请先确认上一笔提交的结果。')
-      const job = { kind, input: JSON.parse(JSON.stringify(input)), requestId: crypto.randomUUID() }
+      const job = { kind, input: JSON.parse(JSON.stringify(input)), requestId: newRequestId() }
       storage.setItem(key, JSON.stringify(job))
       state.job = job
       return retry()

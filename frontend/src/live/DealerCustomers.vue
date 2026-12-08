@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { UiButton, UiCard, UiState } from '../ui/index.js'
 import CarbonSearch from '../ui/CarbonSearch.vue'
+import { copyText } from '../ui/clipboard.js'
 
 const props = defineProps({ state: Object, busy: Boolean, submit: Function, request: Function })
 const emit = defineEmits(['navigate'])
@@ -11,6 +12,8 @@ const invite = ref(null)
 const inviteBusy = ref(false)
 const inviteNotice = ref('')
 const inviteError = ref('')
+const inviteCodeField = ref(null)
+const inviteLinkField = ref(null)
 const rows = computed(() => props.state.customers.filter(row => [row.name, row.contact, row.note]
   .join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
 
@@ -37,12 +40,17 @@ async function generateInvite(refresh = false) {
   }
 }
 
-async function copyInviteText(text, label) {
-  if (!text || !navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(text)
+async function copyInviteField(field, label) {
+  if (!field?.value) return
+  inviteNotice.value = ''
+  inviteError.value = ''
+  if (await copyText(field.value)) {
     inviteNotice.value = label + '已复制到剪贴板。'
-  } catch {}
+  } else {
+    field.focus()
+    field.select()
+    inviteError.value = '浏览器未能自动复制，已选中' + label + '，请手动复制。'
+  }
 }
 
 async function save() {
@@ -65,13 +73,13 @@ async function save() {
   </UiCard>
   <UiCard v-if="invite" title="企业客户自助绑定邀请" description="企业客户登录「账号与组织」输入此绑定码（或直接打开专属链接）确认后，即刻成为您的已关联客户。">
     <div class="operations-form">
-      <label>专属绑定码（7 天有效）<input :value="invite.code" readonly aria-label="专属绑定码"></label>
-      <label>客户一键绑定链接<input :value="inviteUrl" readonly aria-label="客户一键绑定链接"></label>
+      <label>专属绑定码（7 天有效）<input ref="inviteCodeField" :value="invite.code" readonly aria-label="专属绑定码"></label>
+      <label>客户一键绑定链接<input ref="inviteLinkField" :value="inviteUrl" readonly aria-label="客户一键绑定链接"></label>
       <p v-if="inviteNotice" class="operations-notice" role="status">{{ inviteNotice }}</p>
       <p v-if="inviteError" class="form-error" role="alert">{{ inviteError }}</p>
       <div class="operations-actions">
-        <UiButton compact variant="primary" @click="copyInviteText(invite.code, '绑定码')">复制绑定码</UiButton>
-        <UiButton compact @click="copyInviteText(inviteUrl, '客户绑定链接')">复制绑定链接</UiButton>
+        <UiButton compact variant="primary" @click="copyInviteField(inviteCodeField, '绑定码')">复制绑定码</UiButton>
+        <UiButton compact @click="copyInviteField(inviteLinkField, '客户绑定链接')">复制绑定链接</UiButton>
         <UiButton compact variant="text" :loading="inviteBusy" @click="generateInvite(true)">重置新码</UiButton>
         <UiButton compact variant="text" @click="invite = null">收起</UiButton>
       </div>

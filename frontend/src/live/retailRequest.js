@@ -1,3 +1,5 @@
+import { newRequestId } from '../requestId.js'
+
 export const retailApi = '/api/retail/v1'
 
 export function isLoopbackOrigin(origin) {
@@ -55,18 +57,9 @@ export function pendingRetailRequest(key, body) {
   const pending = readPendingRetailRequest(key)
   if (pending?.payload === payload) return pending.id
 
-  const id = retailRequestId()
+  const id = newRequestId()
   sessionStorage.setItem(key, JSON.stringify({ payload, id }))
   return id
-}
-
-function retailRequestId() {
-  // getRandomValues also works when the demo is reached over plain HTTP on a phone.
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
 export const retailCheckoutStorageKey = key => key + ':pending'
@@ -91,7 +84,7 @@ export function saveRetailCheckout(key, draft, offer) {
   const prior = readRetailCheckout(key)
   if (prior) return prior
   const body = offer.annual === undefined ? draft : { ...draft, expected_annual: offer.annual }
-  const id = retailRequestId()
+  const id = newRequestId()
   try {
     localStorage.setItem(retailCheckoutStorageKey(key), JSON.stringify({ id, payload: JSON.stringify(body) }))
   } catch {

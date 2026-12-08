@@ -2,8 +2,34 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHttpProjectRepository } from '../src/channel/httpProjects.js'
 import { formatCents, lineCents, quoteCents } from '../src/channel/quoteMoney.js'
+import { createWriteJournal } from '../src/live/writeJournal.js'
 
 const base = '/api/channel/v1/projects'
+
+test('creates a project from plain HTTP and retains its request ID when the response is lost', async t => {
+  t.mock.method(globalThis.crypto, 'randomUUID', () => {
+    throw new Error('randomUUID is unavailable on HTTP')
+  })
+  const entries = new Map()
+  const storage = {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  }
+  const sent = []
+  const repo = createHttpProjectRepository(async (path, { body }) => {
+    sent.push({ path, body })
+    if (sent.length === 1) throw new Error('response lost')
+    return { id: 'P1' }
+  })
+  const execute = job => repo.create(job.input, job.requestId)
+  const journal = createWriteJournal('project-write', execute, storage)
+  await assert.rejects(journal.run('create', { title: 'ERP' }), /response lost/)
+  assert.match(sent[0].body.requestId, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+  assert.deepEqual(await createWriteJournal('project-write', execute, storage).retry(), { id: 'P1' })
+  assert.deepEqual(sent[0], sent[1])
+  assert.equal(entries.size, 0)
+})
 
 test('formats stored quote totals and multiplies unit prices without fractional drift', () => {
   assert.equal(formatCents(lineCents({ quantity: 3, unitPrice: '125.05' })), '¥375.15')

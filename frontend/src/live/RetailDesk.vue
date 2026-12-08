@@ -1,4 +1,5 @@
 <script setup>
+import { copyText } from '../ui/clipboard.js'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { requestApi } from '../api.js'
 import { UiButton, UiCard, UiField, UiMetricCard, UiState } from '../ui/index.js'
@@ -189,14 +190,14 @@ function copyCustomerLink(id) {
 }
 function copyLink() {
   run(async () => {
-    if (!navigator.clipboard) {
+    if (await copyText(href.value)) {
+      notice.value = '推广链接已复制。'
+    } else {
       const field = document.querySelector('input[aria-label="推广链接"]')
+      field?.focus()
       field?.select()
-      notice.value = '链接已选中，可以手动复制。'
-      return
+      notice.value = '浏览器未能自动复制，已选中推广链接，请手动复制。'
     }
-    await navigator.clipboard.writeText(href.value)
-    notice.value = '推广链接已复制。'
   })
 }
 function choosePrice(id) {
