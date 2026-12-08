@@ -64,7 +64,7 @@ onUnmounted(() => readController.abort())
 
 <template>
   <section>
-    <CarbonPageHeader title="商城装修" description="编辑本厂商的公开专区。发布后，客户打开你的专区或扫码时会看到新版。">
+    <CarbonPageHeader title="商城设置" description="编辑本厂商的公开专区。发布后，客户打开你的专区或扫码时会看到新版。">
       <template #actions>
         <UiButton @click="emit('navigate', 'catalog')">管理商品</UiButton>
         <a v-if="store?.published" :href="'/retail-store?vendor=' + store.id" target="_blank" rel="noopener">查看已发布专区</a>

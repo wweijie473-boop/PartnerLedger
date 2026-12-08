@@ -23,7 +23,7 @@ const pages = [
   { id: 'ai-assistant', label: 'AI 工作台', icon: 'ai', roles: ['customer', 'vendor'], group: 'ai', shortcut: ['customer', 'vendor'] },
   { id: 'tickets', label: '项目待办', icon: 'request', group: 'projects', roles: ['dealer'], source: 'utility' },
   { id: 'catalog', label: '产品目录', icon: 'catalog', group: 'products', roles: ['dealer', 'vendor'], shortcut: ['vendor'] },
-  { id: 'storefront', label: '商城装修', icon: 'catalog', group: 'products', roles: ['vendor'] },
+  { id: 'storefront', label: '商城设置', icon: 'catalog', group: 'products', roles: ['vendor'] },
   { id: 'pricing', label: '订购价格与佣金', icon: 'catalog', group: 'products', roles: ['vendor'], source: 'retail' },
   { id: 'retail-orders', label: { customer: '厂商订购订单', dealer: '厂商直收订单' }, icon: 'order', group: 'orders', roles: ['customer', 'dealer'], source: 'retail', shortcut: ['customer'] },
   { id: 'manufacturer-receipts', label: '直收订单与收款', icon: 'order', group: 'orders', roles: ['vendor'], source: 'retail', shortcut: ['vendor'] },

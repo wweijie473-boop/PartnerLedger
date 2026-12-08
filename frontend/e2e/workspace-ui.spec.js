@@ -115,9 +115,9 @@ test('the storefront editor opens on the first visit while its settings are load
   })
   try {
     await page.getByRole('navigation', { name: '工作台栏目' }).getByRole('link', { name: '产品管理' }).click()
-    await page.getByRole('navigation', { name: '当前栏目功能' }).getByRole('link', { name: '商城装修' }).click()
+    await page.getByRole('navigation', { name: '当前栏目功能' }).getByRole('link', { name: '商城设置' }).click()
     await expect(page).toHaveURL(/view=storefront$/)
-    await expect(page.getByRole('heading', { name: '商城装修', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '商城设置', exact: true })).toBeVisible()
     await expect(page.getByText('正在读取商城设置')).toBeVisible()
   } finally {
     firstPaint.resolve()
