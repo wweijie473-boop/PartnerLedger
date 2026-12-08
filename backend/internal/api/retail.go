@@ -111,8 +111,12 @@ type retailCommission struct {
 
 func (s server) registerRetail(api, signedIn *gin.RouterGroup) {
 	api.GET("/retail/v1/store/:code", s.retailStore)
+	api.GET("/retail/v1/showroom/:id", s.retailShowroom)
 	retail := signedIn.Group("/retail/v1")
 	retail.GET("/offers", s.retailOffers)
+	retail.GET("/promotion-makers", s.retailPromotionMakers)
+	retail.GET("/manufacturer-storefront", s.requireManufacturer, s.getManufacturerStorefront)
+	retail.PUT("/manufacturer-storefront", s.requireManufacturer, s.saveManufacturerStorefront)
 	retail.GET("/manufacturer-offers", s.listManufacturerOffers)
 	retail.PUT("/manufacturer-offers/:id", s.setRetailOffer)
 	retail.POST("/promotion", s.makeRetailPromotion)
@@ -159,7 +163,12 @@ func (s server) retailStore(c *gin.Context) {
 		retailRespond(c, nil, err)
 		return
 	}
-	retailOfferPage(c, publishedOffers(db).Where("maker.id = ?", promo.ManufacturerID))
+	maker, err := findStorefront(db, promo.ManufacturerID)
+	if err != nil {
+		retailRespond(c, nil, err)
+		return
+	}
+	retailOfferPage(c, publishedOffers(db).Where("maker.id = ?", promo.ManufacturerID), maker.public())
 }
 
 func (s server) retailOffers(c *gin.Context) {
@@ -167,10 +176,10 @@ func (s server) retailOffers(c *gin.Context) {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
 	}
-	retailOfferPage(c, publishedOffers(s.db.WithContext(c.Request.Context())))
+	retailOfferPage(c, publishedOffers(s.db.WithContext(c.Request.Context())), nil)
 }
 
-func retailOfferPage(c *gin.Context, query *gorm.DB) {
+func retailOfferPage(c *gin.Context, query *gorm.DB, store *publicStorefront) {
 	after, err := strconv.ParseUint(c.DefaultQuery("after", "0"), 10, 64)
 	if err != nil {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
@@ -184,7 +193,11 @@ func retailOfferPage(c *gin.Context, query *gorm.DB) {
 		cursor := strconv.FormatUint(items[99].ProductID, 10)
 		next = &cursor
 	}
-	retailRespond(c, gin.H{"items": items, "next_cursor": next}, err)
+	page := gin.H{"items": items, "next_cursor": next}
+	if store != nil {
+		page["storefront"] = store
+	}
+	retailRespond(c, page, err)
 }
 
 func (s server) listManufacturerOffers(c *gin.Context) {
@@ -268,7 +281,7 @@ func (s server) makeRetailPromotion(c *gin.Context) {
 	row := retailPromotion{ResellerID: actor.OrganizationID, ManufacturerID: input.ManufacturerID, Code: hex.EncodeToString(code)}
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var count int64
-		if err := publishedOffers(tx).Where("maker.id = ?", input.ManufacturerID).Count(&count).Error; err != nil {
+		if err := promotableManufacturers(tx).Where("maker.id = ?", input.ManufacturerID).Count(&count).Error; err != nil {
 			return err
 		}
 		if count == 0 {

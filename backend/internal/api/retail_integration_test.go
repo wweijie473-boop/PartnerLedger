@@ -21,6 +21,7 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 			{"DELETE FROM pl_retail_orders WHERE customer_id = ?", customerID},
 			{"DELETE FROM pl_retail_promotions WHERE reseller_id = ?", dealerID},
 			{"DELETE FROM pl_retail_offers WHERE product_id = ?", product.ID},
+			{"DELETE FROM pl_retail_storefronts WHERE manufacturer_id = ?", product.ManufacturerID},
 			{"DELETE FROM pl_dealer_customer_profiles WHERE reseller_id = ?", dealerID},
 		} {
 			if err := db.Exec(cleanup.sql, cleanup.id).Error; err != nil {
@@ -29,22 +30,51 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 		}
 	})
 	offerURL := fmt.Sprintf("%s/manufacturer-offers/%d", base, product.ID)
+	editorURL := base + "/manufacturer-storefront"
+	showroomURL := fmt.Sprintf("%s/showroom/%d", base, product.ManufacturerID)
+	settings := func(title string, published bool) string {
+		return fmt.Sprintf(`{"settings":{"title":%q,"catalog_title":"软件","theme":"green","layout":"list"},"publish":%t}`, title, published)
+	}
+	request("PUT", editorURL, dealer, settings("越权修改", true), 403, nil)
+	request("PUT", editorURL, vendor, settings("已发布专区", true), 200, nil)
+	request("PUT", editorURL, vendor, settings("未发布草稿", false), 200, nil)
+	var editor struct {
+		Settings  storefrontSettings
+		Published bool
+	}
+	request("GET", editorURL, vendor, "", 200, &editor)
+	if !editor.Published || editor.Settings.Title != "未发布草稿" {
+		t.Fatal("the vendor must see the saved draft")
+	}
+	var showcase struct {
+		Storefront publicStorefront
+		Items      []offerCard
+	}
+	request("GET", showroomURL, "", "", 200, &showcase)
+	if showcase.Storefront.Settings.Title != "已发布专区" || len(showcase.Items) != 0 {
+		t.Fatal("a published storefront can be shown before offers exist without leaking drafts")
+	}
+	var promo, replayPromo retailPromotion
+	createCode := fmt.Sprintf(`{"manufacturer_id":"%d"}`, product.ManufacturerID)
+	request("POST", base+"/promotion", dealer, createCode, 200, &promo)
+
 	price := func(rate int) string {
 		return fmt.Sprintf(`{"unit_cents":101,"commission_bps":%d,"active":true,"annual":true}`, rate)
 	}
 	request("PUT", offerURL, otherVendor, price(5000), 404, nil)
 	request("PUT", offerURL, vendor, price(5000), 200, nil)
 
-	var promo, replayPromo retailPromotion
-	createCode := fmt.Sprintf(`{"manufacturer_id":"%d"}`, product.ManufacturerID)
-	request("POST", base+"/promotion", dealer, createCode, 200, &promo)
 	request("POST", base+"/promotion", dealer, createCode, 200, &replayPromo)
 	if !retailCode.MatchString(promo.Code) || replayPromo.Code != promo.Code {
 		t.Fatal("promotion code must be stable")
 	}
-	var store struct{ Items []offerCard }
+	var store struct {
+		Items      []offerCard
+		Storefront publicStorefront
+	}
 	request("GET", base+"/store/"+promo.Code, "", "", 200, &store)
-	if len(store.Items) != 1 || store.Items[0].ProductID != product.ID || !store.Items[0].Annual {
+	if len(store.Items) != 1 || store.Items[0].ProductID != product.ID || !store.Items[0].Annual ||
+		store.Storefront.Settings.Title != "已发布专区" {
 		t.Fatal("promotion must show the correct vendor offer")
 	}
 

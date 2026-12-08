@@ -31,7 +31,7 @@
    go run ./cmd/partnerledger link-customer -customer 31 -reseller 24
    ```
 
-5. 启动 API 和检查就绪状态。该版本对应数据库迁移 `000011`，用于保存已登记的厂商与代理商合作关系。旧版服务检查其对应迁移版本，回退时使用与旧版对应的开发库备份。
+5. 启动 API 和检查就绪状态。该版本对应数据库迁移 `000012`，用于保存厂商商城装修草稿和已发布版本。旧版服务检查其对应迁移版本，回退时使用与旧版对应的开发库备份。
 
    ```powershell
    go run ./cmd/partnerledger serve

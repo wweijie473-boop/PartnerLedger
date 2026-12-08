@@ -41,6 +41,7 @@ const controller = new AbortController()
 const read = (path) => (props.request ?? requestApi)(path, { signal: controller.signal })
 const write = (path, body, method = 'POST') => props.request(api + path, { method, body })
 const offers = ref([])
+const promotionMakers = ref([])
 const products = ref([])
 const customers = ref([])
 const orders = ref([])
@@ -68,7 +69,7 @@ const labels = {
   settlement: '待厂商结算', settled: '已登记结算', declined: '客户已拒绝',
 }
 const tones = { confirmation: 'warning', payment: 'warning', paid: 'success', settlement: 'info', settled: 'success', declined: 'neutral' }
-const makers = computed(() => [...new Map(offers.value.map(o => [o.manufacturer_id, o.manufacturer])).entries()])
+const makers = computed(() => promotionMakers.value.map(item => [item.id, item.name]))
 const selected = computed(() => offers.value.find(o => o.product_id === product.value))
 const detailOrder = computed(() => orders.value[0])
 const total = computed(() => selected.value && Number.isInteger(quantity.value) ? selected.value.unit_cents * quantity.value : 0)
@@ -121,12 +122,14 @@ async function load() {
       }
       offers.value = catalog
       if (!selected.value) product.value = catalog[0]?.product_id ?? ''
-    } else {
-      offers.value = await readRetailCatalog(read, api + '/offers')
-      if (promotion && !makers.value.some(([id]) => id === maker.value)) {
+    } else if (promotion) {
+      promotionMakers.value = (await read(api + '/promotion-makers')).items
+      if (!makers.value.some(([id]) => id === maker.value)) {
         maker.value = makers.value[0]?.[0] ?? ''
         clearPromotionCode()
       }
+    } else {
+      offers.value = await readRetailCatalog(read, api + '/offers')
       if (assisted) customers.value = (await read('/api/channel/v1/organization-links')).items
     }
   } catch (cause) {
@@ -332,14 +335,14 @@ function advance(row, action, refValue) {
     <UiCard v-else-if="promotion" title="厂商专属推广码">
       <p class="muted">客户扫码进入本平台的厂商订购专区。通过该入口提交的订单会归属当前代理商。</p>
       <form class="retail-form" @submit.prevent="generate">
-        <UiField label="推广厂商" hint="厂商发布商品并开放直购后，即可生成推广码。" required v-slot="{ control }">
+        <UiField label="推广厂商" hint="厂商发布专区或开放商品直购后，即可生成推广码。" required v-slot="{ control }">
           <select v-bind="control" v-model="maker" required :disabled="busy" @change="clearPromotionCode">
             <option value="">选择厂商</option><option v-for="[id,name] in makers" :key="id" :value="id">{{ name }}</option>
           </select>
         </UiField>
         <UiButton type="submit" variant="primary" :disabled="!maker" :loading="busy">生成推广二维码</UiButton>
       </form>
-      <UiState v-if="!makers.length && !error" title="当前没有厂商上架直购产品" />
+      <UiState v-if="!makers.length && !error" title="当前没有可推广的厂商" />
       <div v-if="qr" class="retail-qr">
         <img :src="qr" width="240" height="240" alt="扫码查看厂商订购产品">
         <div><a :href="href" target="_blank" rel="noopener">预览推广页面</a><input :value="href" readonly aria-label="推广链接"><UiButton @click="copyLink">复制链接</UiButton> <a :href="qr" download="partnerledger-promotion.png">保存二维码</a>

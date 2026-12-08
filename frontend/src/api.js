@@ -7,6 +7,7 @@ const apiMessages = {
   forbidden: '当前组织无权执行此操作。',
   not_found: '这条记录不存在或已不可见。',
   invalid_product: '请检查产品名称、版本和说明。',
+  invalid_storefront: '请检查专区标题、介绍、图片地址及布局设置。',
   invalid_product_knowledge: '请检查模块、授权范围和资料来源。',
   invalid_requirement: '请检查需求文字或已确认的需求字段。',
   invalid_request: '请检查输入后再试。',

@@ -60,6 +60,7 @@ const DealerPage = defineAsyncComponent(() => import('./DealerPage.vue'))
 const ProductCatalog = defineAsyncComponent(() => import('./live/ProductCatalog.vue'))
 const LiveProjects = defineAsyncComponent(() => import('./live/LiveProjects.vue'))
 const RetailDesk = defineAsyncComponent(() => import('./live/RetailDesk.vue'))
+const ManufacturerStorefront = defineAsyncComponent(() => import('./live/ManufacturerStorefront.vue'))
 const DealerOperations = defineAsyncComponent(() => import('./live/DealerOperations.vue'))
 const memberRole = computed(() => effectiveMemberRole(user.value?.member_role))
 const memberRoleText = computed(() => memberRoleLabels[memberRole.value] || memberRoleLabels.OWNER)
@@ -521,6 +522,7 @@ function openOpportunity(id = '', projectId = '') {
       @open-opportunity="id => openOpportunity(id)" @prepare-inquiry="id => navigate('requirement', { project: id })" />
     <LiveVisits v-else-if="view === 'visits' && isDealer" :request="authenticated" :scope="organization.id + ':' + user.id" @project="openProject" @opportunity="id => openOpportunity(id)" />
     <LiveOpportunities v-else-if="view === 'opportunities' && isDealer" :key="navigationRevision" :request="authenticated" :scope="organization.id + ':' + user.id" :project-id="captureProject" :capture="!!captureProject" @project="openProject" />
+    <ManufacturerStorefront v-else-if="view === 'storefront' && isManufacturer" :request="authenticated" @navigate="navigate" />
     <ProductCatalog v-else-if="view === 'catalog' && entry !== 'customer'" :request="authenticated" :is-manufacturer="isManufacturer" />
     <AiWorkspace v-else-if="view === 'requirement' && isDealer" :key="navigationRevision" :request="authenticated"
       :initial-project="aiProject" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name" :badges="badgeState"
