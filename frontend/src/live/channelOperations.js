@@ -3,6 +3,33 @@ import { readRetailCatalog, retailApi } from './retailRequest.js'
 export const operations = retailApi + '/operations'
 
 const total = (items, field) => items.reduce((sum, row) => sum + BigInt(row[field]), 0n)
+const chinaDateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short',
+})
+
+export function operationsTime(value) {
+  const instant = Date.parse(value)
+  return Number.isFinite(instant) ? chinaDateTime.format(instant) : '—'
+}
+
+export function compareFinanceQueue(left, right) {
+  const group = Number(Boolean(left.handled_at)) - Number(Boolean(right.handled_at))
+  if (group) return group
+  return left.handled_at
+    ? Date.parse(right.handled_at) - Date.parse(left.handled_at)
+    : Date.parse(left.created_at) - Date.parse(right.created_at)
+}
+
+function orderServiceTickets(tickets, dealer) {
+  const next = dealer ? 'resolved' : 'open'
+  const priority = status => status === next ? 0 : status === 'closed' ? 2 : 1
+  return tickets.sort((left, right) => {
+    const group = priority(left.status) - priority(right.status)
+    if (group) return group
+    const created = Date.parse(left.created_at) - Date.parse(right.created_at)
+    return left.status === 'closed' ? -created : created
+  })
+}
 
 export async function readChannelOperations(read, view, role) {
   const catalog = name => readRetailCatalog(read, operations + '/' + name)
@@ -15,7 +42,8 @@ export async function readChannelOperations(read, view, role) {
   if (view === 'service-tickets' || view === 'vendor-tickets') {
     const [tickets, partners, orderRows] = await Promise.all([catalog('tickets'), catalog('partners'), dealer ? orders() : []])
     const names = new Map(partners.map(row => [row.id, row.name]))
-    return { partners, orders: orderRows, tickets: tickets.reverse().map(row => ({ ...row, partner: names.get(row[partnerField]) })) }
+    const rows = tickets.map(row => ({ ...row, partner: names.get(row[partnerField]) }))
+    return { partners, orders: orderRows, tickets: orderServiceTickets(rows, dealer) }
   }
 
   const needsOrders = ['funds-transactions', 'funds-invoices', 'vendor-finance'].includes(view)

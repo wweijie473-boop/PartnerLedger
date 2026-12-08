@@ -2,6 +2,7 @@
 import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { computed, ref } from 'vue'
 import { UiButton, UiCard, UiIcon, UiState } from '../ui/index.js'
+import { operationsTime } from './channelOperations.js'
 import { pendingRetailRequest } from './retailRequest.js'
 
 const props = defineProps({ state: Object, role: String, identity: String, busy: Boolean, submit: Function })
@@ -15,7 +16,6 @@ const tones = { open: 'warning', resolved: 'info', closed: 'success' }
 const labelsByRole = { dealer: '代理商', vendor: '厂商' }
 const rows = computed(() => props.state.tickets.filter(row =>
   (!linkedTicket.value || row.id === linkedTicket.value) && (!status.value || row.status === status.value)))
-const time = value => new Date(value).toLocaleString('zh-CN')
 
 function create() {
   newTicket.value = { subject: '', category: '产品使用', order_id: '', detail: '',
@@ -49,6 +49,7 @@ function closeTicket(row) {
 
 function showAllTickets() {
   linkedTicket.value = ''
+  status.value = ''
   const url = new URL(location.href)
   url.searchParams.delete('ticket')
   history.replaceState(history.state, '', url)
@@ -83,15 +84,14 @@ function showAllTickets() {
     </header>
     <details v-for="row in rows" :key="row.id" class="ticket-record" :open="row.id === linkedTicket || undefined">
       <summary>
-        <span><strong>{{ row.subject }}</strong><small>{{ row.category }}<template v-if="row.partner"> · {{ row.partner }}</template><template v-if="row.order_id"> · 订单 {{ row.order_id }}</template></small></span>
+        <span><strong>{{ row.subject }}</strong><small>{{ row.category }}<template v-if="row.partner"> · {{ row.partner }}</template><template v-if="row.order_id"> · 订单 {{ row.order_id }}</template> · <time :datetime="row.created_at">{{ operationsTime(row.created_at) }}</time></small></span>
         <CarbonStatusTag :tone="tones[row.status]">{{ labels[row.status] }}</CarbonStatusTag>
         <UiIcon name="chevron-down" :size="14" />
       </summary>
       <div class="ticket-body">
       <p>{{ row.detail }}</p>
-      <small class="operations-meta">代理商提交 · {{ time(row.created_at) }}</small>
       <ul v-if="row.replies.length" class="operations-thread">
-        <li v-for="(reply, index) in row.replies" :key="index"><strong>{{ labelsByRole[reply.role] }}</strong> {{ reply.text }}<small class="operations-meta">{{ time(reply.time) }}</small></li>
+        <li v-for="(reply, index) in row.replies" :key="index"><strong>{{ labelsByRole[reply.role] }}</strong> {{ reply.text }}<time class="operations-meta" :datetime="reply.time">{{ operationsTime(reply.time) }}</time></li>
       </ul>
       <form v-if="response?.id === row.id" class="operations-form" @submit.prevent="sendReply">
         <label>{{ vendor ? '处理结果' : '补充说明' }}<textarea v-autogrow v-model.trim="response.reply" required maxlength="500" /></label>

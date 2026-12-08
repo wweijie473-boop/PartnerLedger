@@ -5,7 +5,7 @@ import CarbonNotice from '../ui/CarbonNotice.vue'
 import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import '@carbon/web-components/es/components/button/button.js'
 import { formatCents } from '../channel/quoteMoney.js'
-import { operations, readChannelOperations } from './channelOperations.js'
+import { compareFinanceQueue, operations, operationsTime, readChannelOperations } from './channelOperations.js'
 import DealerCustomers from './DealerCustomers.vue'
 import DealerRenewals from './DealerRenewals.vue'
 import DealerFunds from './DealerFunds.vue'
@@ -28,7 +28,7 @@ const applications = computed(() => {
     ...topups.map(row => ({ ...row, type: '预存入账', target: 'funds-transactions', state: row.status === 'credited' ? '已入账' : '待处理' })),
     ...invoices.map(row => ({ ...row, type: '订单开票', reference: '订单 ' + row.order_id, target: 'funds-invoices', state: row.status === 'issued' ? '已开票' : '待处理' })),
     ...claims.map(row => ({ ...row, type: '服务费报销', target: 'funds-claims', state: row.status === 'paid' ? '已报销' : '待处理' })),
-  ].filter(row => !pendingOnly.value || !row.handled_at).sort((left, right) => right.created_at.localeCompare(left.created_at))
+  ].filter(row => !pendingOnly.value || !row.handled_at).sort(compareFinanceQueue)
 })
 
 async function load() {
@@ -107,13 +107,13 @@ onUnmounted(() => {
       <label class="operations-check"><input v-model="pendingOnly" type="checkbox"> 仅看待处理申请</label>
       <div v-if="applications.length" class="table-scroll">
         <table class="workspace-record-table" role="table" aria-label="财务申请记录">
-          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">申请类型</th><th scope="col" role="columnheader">订单或凭证</th><th scope="col" role="columnheader">提交时间</th><th scope="col" role="columnheader">状态</th><th scope="col" role="columnheader">详情</th></tr></thead>
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">申请类型</th><th scope="col" role="columnheader">订单或凭证</th><th scope="col" role="columnheader">提交 / 办理时间</th><th scope="col" role="columnheader">状态</th><th scope="col" role="columnheader">详情</th></tr></thead>
           <tbody role="rowgroup"><tr v-for="item in applications" :key="item.id" role="row">
             <td role="cell">{{ item.type }}<small v-if="item.partner" class="operations-meta">{{ item.partner }}</small></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">订单或凭证</span>{{ item.reference }}</td>
-            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">提交时间</span>{{ new Date(item.created_at).toLocaleDateString('zh-CN') }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">提交 / 办理时间</span><time :datetime="item.handled_at || item.created_at">{{ operationsTime(item.handled_at || item.created_at) }}</time></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span>{{ item.state }}</td>
-            <td class="workspace-record-action" role="cell"><UiButton variant="text" compact @click="emit('navigate', item.target)">查看明细</UiButton></td>
+            <td class="workspace-record-action" role="cell"><UiButton variant="text" compact @click="emit('navigate', item.target, { application: item.id })">查看明细</UiButton></td>
           </tr></tbody>
         </table>
       </div>

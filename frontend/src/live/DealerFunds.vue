@@ -4,6 +4,7 @@ import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { computed, ref } from 'vue'
 import { formatCents, quoteCents } from '../channel/quoteMoney.js'
 import { UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
+import { compareFinanceQueue, operationsTime } from './channelOperations.js'
 
 const props = defineProps({ view: String, state: Object, busy: Boolean, submit: Function })
 const emit = defineEmits(['navigate'])
@@ -11,12 +12,12 @@ const vendor = props.view === 'vendor-finance'
 const vendorQueue = ref('transactions')
 const section = computed(() => vendor ? vendorQueue.value : props.view.slice('funds-'.length))
 const query = ref('')
+const linkedApplication = ref(vendor ? '' : new URLSearchParams(location.search).get('application') || '')
 const draft = ref(null)
 const formError = ref('')
 const typeNames = { transactions: '交易明细', invoices: '订单开票', claims: '服务费报销' }
 const queues = { transactions: '预存入账', invoices: '发票办理', claims: '报销办理' }
 const money = amount => amount == null ? '—' : formatCents(BigInt(amount))
-const day = time => time ? new Date(time).toLocaleDateString('zh-CN') : '—'
 const allowanceRemaining = row => BigInt(row.limit_cents) - BigInt(row.pending_cents) - BigInt(row.paid_cents)
 const partners = computed(() => props.state.partners ?? [])
 const eligiblePartners = computed(() => draft.value?.kind === 'claims'
@@ -38,7 +39,7 @@ const records = computed(() => {
     return orders.filter(order => order.paid_at).flatMap(order => {
       const invoice = invoices.find(row => row.order_id === order.id)
       if (vendor && !invoice) return []
-      return [{ ...invoice, id: invoice?.id ?? order.id, order_id: order.id, kind: 'invoices', label: order.product_name,
+      return [{ ...invoice, id: invoice?.id, order_id: order.id, kind: 'invoices', label: order.product_name,
         detail: invoice?.title || order.customer, amount_cents: order.total_cents, created_at: invoice?.created_at || order.paid_at,
         statusLabel: invoice?.status === 'issued' ? '已开票' : invoice ? '待开票' : '可申请',
         vendorAction: invoice?.status === 'requested' ? '登记开票' : '', dealerAction: !invoice ? '申请开票' : '' }]
@@ -48,8 +49,19 @@ const records = computed(() => {
   return claims.map(row => ({ ...row, kind: 'claims', label: '服务费报销', statusLabel: row.status === 'paid' ? '已报销' : '待厂商办理',
     vendorAction: row.status === 'pending' ? '登记报销' : '' }))
 })
-const rows = computed(() => records.value.filter(row => [row.label, row.detail, row.partner, row.order_id, row.reference, row.result_reference, row.statusLabel]
-  .join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
+const rows = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  const matches = records.value.filter(row => linkedApplication.value ? row.id === linkedApplication.value
+    : [row.label, row.detail, row.partner, row.order_id, row.reference, row.result_reference, row.statusLabel].join(' ').toLowerCase().includes(keyword))
+  return vendor ? matches.sort(compareFinanceQueue) : matches
+})
+
+function showAllRecords() {
+  linkedApplication.value = ''
+  const url = new URL(location.href)
+  url.searchParams.delete('application')
+  history.replaceState(history.state, '', url)
+}
 
 function chooseQueue(name) {
   vendorQueue.value = name
@@ -159,7 +171,8 @@ async function send() {
       <header class="workspace-section-heading">
         <h2 id="fund-records">{{ vendor ? queues[section] : typeNames[section] }}</h2>
         <div class="workspace-record-controls">
-          <CarbonSearch v-model="query" label="查询财务记录" placeholder="订单号、凭证、名称或状态" />
+          <UiButton v-if="linkedApplication" @click="showAllRecords">查看全部记录</UiButton>
+          <CarbonSearch v-else v-model="query" label="查询财务记录" placeholder="订单号、凭证、名称或状态" />
           <UiButton v-if="!vendor && section === 'transactions' && partners.length" variant="primary" :disabled="busy" @click="openAmountForm('topups')">提交预存入账申请</UiButton>
           <UiButton v-if="!vendor && section === 'claims'" variant="primary" :disabled="busy || !canClaim" @click="openAmountForm('claims')">申请服务费报销</UiButton>
         </div>
@@ -170,14 +183,14 @@ async function send() {
           <tbody role="rowgroup"><tr v-for="row in rows" :key="section === 'invoices' ? row.order_id : row.id" role="row">
             <td role="cell">{{ row.label }}<small v-if="row.order_id" class="operations-meta">订单 {{ row.order_id }}{{ row.detail ? ' · ' + row.detail : '' }}</small><small v-if="row.partner" class="operations-meta">{{ row.partner }}</small></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">金额</span>{{ money(row.amount_cents) }}</td>
-            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">日期</span>{{ day(row.handled_at || row.created_at) }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">日期</span><time :datetime="row.handled_at || row.created_at">{{ operationsTime(row.handled_at || row.created_at) }}</time></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">凭证</span>{{ row.reference || '—' }}<small v-if="row.result_reference" class="operations-meta">{{ row.result_reference }}</small></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span><CarbonStatusTag :tone="row.handled_at ? 'success' : (row.vendorAction || row.dealerAction ? 'warning' : 'info')">{{ row.statusLabel }}</CarbonStatusTag></td>
             <td role="cell" class="workspace-record-action"><UiButton v-if="vendor ? row.vendorAction : row.dealerAction" compact :disabled="busy" @click="openRowForm(row)">{{ vendor ? row.vendorAction : row.dealerAction }}</UiButton></td>
           </tr></tbody>
         </table>
       </div>
-      <UiState v-else :title="section === 'invoices' && !vendor && !query ? '订单完成收款后可申请开票' : '暂无符合条件的记录'" />
+      <UiState v-else :title="linkedApplication ? '未找到这条申请记录' : section === 'invoices' && !vendor && !query ? '订单完成收款后可申请开票' : '暂无符合条件的记录'" />
     </section>
   </template>
 </template>
