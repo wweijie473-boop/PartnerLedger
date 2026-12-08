@@ -8,6 +8,7 @@ import AiWorkspace from './live/AiWorkspace.vue'
 import RoleAiWorkspace from './live/RoleAiWorkspace.vue'
 import LiveVisits from './live/LiveVisits.vue'
 import LiveOpportunities from './live/LiveOpportunities.vue'
+import ManufacturerStorefront from './live/ManufacturerStorefront.vue'
 import TeamMembersPanel from './live/TeamMembersPanel.vue'
 import { useWorkspaceEvents } from './live/useWorkspaceEvents.js'
 import { entrances, organizationKinds, organizationRole } from './live/entrances.js'
@@ -60,7 +61,6 @@ const DealerPage = defineAsyncComponent(() => import('./DealerPage.vue'))
 const ProductCatalog = defineAsyncComponent(() => import('./live/ProductCatalog.vue'))
 const LiveProjects = defineAsyncComponent(() => import('./live/LiveProjects.vue'))
 const RetailDesk = defineAsyncComponent(() => import('./live/RetailDesk.vue'))
-const ManufacturerStorefront = defineAsyncComponent(() => import('./live/ManufacturerStorefront.vue'))
 const DealerOperations = defineAsyncComponent(() => import('./live/DealerOperations.vue'))
 const memberRole = computed(() => effectiveMemberRole(user.value?.member_role))
 const memberRoleText = computed(() => memberRoleLabels[memberRole.value] || memberRoleLabels.OWNER)

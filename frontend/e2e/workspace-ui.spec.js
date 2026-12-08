@@ -87,6 +87,44 @@ for (const width of [1440, 390]) {
   })
 }
 
+test('the storefront editor opens on the first visit while its settings are loading', async ({ page }) => {
+  const org = rolePages.vendor.org
+  const firstPaint = Promise.withResolvers()
+  await page.addInitScript(() => {
+    sessionStorage.setItem('partnerledger-api-session', JSON.stringify({ token: 'vendor-session', expiresAt: Date.now() + 60_000 }))
+  })
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url())
+    const reply = data => route.fulfill({ json: { code: 200, message: 'success', data } })
+    if (pathname === '/api/user/profile') return reply({ id: '1', username: 'test_vendor', organization: org })
+    if (pathname === '/api/org/current') return reply(org)
+    if (pathname === '/api/workspace/badges') return reply({ total: 0, pages: {}, items: [] })
+    if (pathname === '/api/channel/v1/projects/workspace') return reply({ items: [], counts: { all: 0, mine: 0, partners: 0 }, stages: [], next_cursor: null })
+    if (pathname === '/api/retail/v1/manufacturer-storefront') {
+      await firstPaint.promise
+      return reply({ id: org.id, name: org.name, settings: { title: '测试商城' }, items: [], published: false })
+    }
+    return reply({ items: [], next_cursor: null })
+  })
+
+  await page.goto('/login/vendor')
+  await expect(page.getByRole('heading', { name: '软件厂商工作台' })).toBeVisible()
+  await page.route('**/src/live/ManufacturerStorefront.vue*', async route => {
+    await firstPaint.promise
+    await route.continue()
+  })
+  try {
+    await page.getByRole('navigation', { name: '工作台栏目' }).getByRole('link', { name: '产品管理' }).click()
+    await page.getByRole('navigation', { name: '当前栏目功能' }).getByRole('link', { name: '商城装修' }).click()
+    await expect(page).toHaveURL(/view=storefront$/)
+    await expect(page.getByRole('heading', { name: '商城装修', exact: true })).toBeVisible()
+    await expect(page.getByText('正在读取商城设置')).toBeVisible()
+  } finally {
+    firstPaint.resolve()
+  }
+  await expect(page.getByRole('textbox', { name: '专区标题' })).toHaveValue('测试商城')
+})
+
 test('removed local demo routes (/experience/* and /demo) render not-found cleanly', async ({ page }) => {
   for (const removedPath of ['/experience/dealer', '/experience/vendor', '/experience/customer', '/experience/retail-store', '/demo']) {
     await page.goto(removedPath)

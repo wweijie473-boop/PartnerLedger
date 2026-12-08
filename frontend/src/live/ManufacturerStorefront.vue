@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { UiButton, UiCard, UiField, UiState } from '../ui/index.js'
 import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import StorefrontView from './StorefrontView.vue'
@@ -11,7 +11,8 @@ const props = defineProps({ request: { type: Function, required: true } })
 const emit = defineEmits(['navigate'])
 const endpoint = retailApi + '/manufacturer-storefront'
 const store = ref(null)
-const loading = ref(false)
+const loading = ref(true)
+const readController = new AbortController()
 const saving = ref('')
 const notice = ref('')
 const error = ref('')
@@ -30,9 +31,14 @@ const themes = [['blue', '商务蓝'], ['green', '松石绿'], ['amber', '暖橙
 async function load() {
   loading.value = true
   error.value = ''
-  try { store.value = await props.request(endpoint) }
-  catch (cause) { error.value = cause.message }
-  finally { loading.value = false }
+  const { signal } = readController
+  try {
+    store.value = await props.request(endpoint, { signal })
+  } catch (cause) {
+    if (!signal.aborted) error.value = cause.message
+  } finally {
+    loading.value = false
+  }
 }
 
 async function save(publish) {
@@ -53,6 +59,7 @@ async function save(publish) {
 }
 
 onMounted(load)
+onUnmounted(() => readController.abort())
 </script>
 
 <template>
