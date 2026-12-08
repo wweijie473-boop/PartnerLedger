@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createHttpProjectRepository } from '../src/channel/httpProjects.js'
 import { formatCents, lineCents, quoteCents } from '../src/channel/quoteMoney.js'
 import { createWriteJournal } from '../src/live/writeJournal.js'
+import { createProjectWriteJournal } from '../src/live/projectWrites.js'
 
 const base = '/api/channel/v1/projects'
 
@@ -29,6 +30,34 @@ test('creates a project from plain HTTP and retains its request ID when the resp
   assert.deepEqual(await createWriteJournal('project-write', execute, storage).retry(), { id: 'P1' })
   assert.deepEqual(sent[0], sent[1])
   assert.equal(entries.size, 0)
+})
+
+test('customer quote actions keep the original request ID when browser storage is blocked', async () => {
+  const blocked = {
+    getItem: () => null,
+    setItem: () => { throw new Error('storage blocked') },
+  }
+  for (const [action, payload] of [
+    ['reviseSales', { note: '请调整报价' }],
+    ['confirmSales', { quoteId: '4' }],
+  ]) {
+    const sent = []
+    const repo = createHttpProjectRepository(async (path, { body }) => {
+      sent.push({ path, body })
+      if (sent.length === 1) throw new Error('response lost')
+      return { id: 'P1' }
+    })
+    const journal = createProjectWriteJournal(repo, 'customer-1', 'user-1', blocked)
+    await assert.rejects(journal.run(action, { id: 'P1', revision: 6, payload }), /response lost/)
+    assert.match(journal.state.error, /只保留在当前页面/)
+    assert.equal(sent[0].path, base + '/P1/actions/' + action)
+    assert.deepEqual(sent[0].body, { revision: 6, payload, requestId: journal.state.job.requestId })
+    await journal.retry()
+    assert.deepEqual(sent[0], sent[1])
+    assert.equal(journal.state.job, null)
+    await assert.rejects(journal.run('create', { payload: { title: 'ERP' } }), /storage blocked/)
+    assert.equal(sent.length, 2)
+  }
 })
 
 test('formats stored quote totals and multiplies unit prices without fractional drift', () => {
