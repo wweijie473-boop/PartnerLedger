@@ -43,6 +43,9 @@ type offerCard struct {
 	Name           string             `json:"name"`
 	Version        string             `json:"version"`
 	Description    string             `json:"description"`
+	Category       string             `json:"category,omitempty"`
+	LicenseTerm    string             `json:"license_term,omitempty"`
+	Support        string             `json:"support,omitempty"`
 	UnitCents      uint64             `json:"unit_cents"`
 	Annual         bool               `json:"annual"`
 	Media          *data.ProductMedia `json:"media,omitempty" gorm:"serializer:json"`
@@ -60,7 +63,7 @@ func (retailPromotion) TableName() string { return "pl_retail_promotions" }
 type RetailOrder struct {
 	ID             uint64     `json:"id,string"`
 	ManufacturerID uint64     `json:"-"`
-	ResellerID     uint64     `json:"-"`
+	ResellerID     *uint64    `json:"-"`
 	CustomerID     uint64     `json:"-"`
 	ProductID      uint64     `json:"-"`
 	ProductName    string     `json:"product_name"`
@@ -84,6 +87,14 @@ type RetailOrder struct {
 }
 
 func (RetailOrder) TableName() string { return "pl_retail_orders" }
+
+func (order RetailOrder) parties() []uint64 {
+	parties := []uint64{order.ManufacturerID, order.CustomerID}
+	if order.ResellerID != nil {
+		parties = append(parties, *order.ResellerID)
+	}
+	return parties
+}
 
 type retailOrderRow struct {
 	RetailOrder
@@ -111,6 +122,7 @@ type retailCommission struct {
 }
 
 func (s server) registerRetail(api, signedIn *gin.RouterGroup) {
+	api.GET("/retail/v1/marketplace", s.retailMarketplace)
 	api.GET("/retail/v1/store/:code", s.retailStore)
 	api.GET("/retail/v1/showroom/:id", s.retailShowroom)
 	retail := signedIn.Group("/retail/v1")
@@ -136,7 +148,8 @@ func publishedOffers(db *gorm.DB) *gorm.DB {
 		Where("offer.active = ? AND product.published = ?", true, true)
 }
 
-const offerFields = "product.id AS product_id, product.manufacturer_id, maker.name AS manufacturer, product.name, product.version, product.description, offer.unit_cents, offer.annual, product.media"
+const catalogFields = "product.id AS product_id, product.manufacturer_id, maker.name AS manufacturer, product.name, product.version, product.description, product.category, product.license_term, product.support, product.media"
+const offerFields = catalogFields + ", COALESCE(offer.unit_cents, 0) AS unit_cents, COALESCE(offer.annual, FALSE) AS annual"
 
 func retailRespond(c *gin.Context, value any, err error) {
 	switch {
@@ -323,12 +336,15 @@ func (s server) listRetailOrders(c *gin.Context) {
 	}
 	items := make([]retailOrderRow, 0)
 	query := db.Table("pl_retail_orders AS orders").
-		Select(`orders.*, maker.name AS manufacturer, partner.name AS reseller, client.name AS customer,
+		Select(`orders.*, maker.name AS manufacturer, COALESCE(partner.name, '') AS reseller, client.name AS customer,
 			DATE_FORMAT(orders.renewal_due_on, '%Y-%m-%d') AS authorization_due_on`).
 		Joins("JOIN pl_organizations AS maker ON maker.id = orders.manufacturer_id").
-		Joins("JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
+		Joins("LEFT JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
 		Joins("JOIN pl_organizations AS client ON client.id = orders.customer_id").
 		Where("orders."+scope+" = ?", actor.OrganizationID)
+	if commissionView {
+		query = query.Where("orders.reseller_id IS NOT NULL")
+	}
 	if rawID, exists := c.GetQuery("order_id"); exists {
 		id, parseErr := strconv.ParseUint(rawID, 10, 64)
 		if parseErr != nil || id == 0 {
@@ -346,13 +362,16 @@ func (s server) listRetailOrders(c *gin.Context) {
 			query = query.Where("orders.status IN ?", []string{"settlement", "settled"})
 		}
 	case "paid":
-		if actor.Organization.Kind != data.Customer {
+		if actor.Organization.Kind == data.Customer {
+			query = query.Where("orders.status IN ?", []string{"settlement", "settled"})
+		} else if actor.Organization.Kind == data.Manufacturer && !commissionView {
+			query = query.Where("orders.source = 'direct' AND orders.status = 'settled'")
+		} else {
 			respond(c, http.StatusBadRequest, "invalid_request", nil)
 			return
 		}
-		query = query.Where("orders.status IN ?", []string{"settlement", "settled"})
 	case "confirmation", "payment", "declined":
-		query = query.Where("orders.status = ?", c.Query("status"))
+		query = query.Where("orders.status = ? AND orders.reseller_id IS NOT NULL", c.Query("status"))
 	case "settlement", "settled":
 		if actor.Organization.Kind == data.Customer {
 			respond(c, http.StatusBadRequest, "invalid_request", nil)
@@ -377,25 +396,25 @@ func (s server) listRetailOrders(c *gin.Context) {
 	for i := range items {
 		item := &items[i]
 		item.TotalCents = item.UnitCents * uint64(item.Quantity)
-		if actor.Organization.Kind != data.Customer && !isResellerRestricted(actor) {
+		if item.ResellerID != nil && actor.Organization.Kind != data.Customer && !isResellerRestricted(actor) {
 			item.Commission = &retailCommission{
 				RateBPS: item.CommissionBPS, Cents: (item.TotalCents*uint64(item.CommissionBPS) + 5000) / 10000,
 				SettledAt: item.SettledAt, RemindedAt: item.RemindedAt, ReminderCount: item.ReminderCount,
 			}
 			item.Payout = item.PayoutRef
-			if actor.Organization.Kind == data.Manufacturer {
-				item.Receipt = item.ReceiptRef
-			}
 		} else {
 			if item.Status == "settlement" || item.Status == "settled" {
 				item.Status = "paid"
 			}
 		}
+		if actor.Organization.Kind == data.Manufacturer {
+			item.Receipt = item.ReceiptRef
+		}
 	}
 	result := gin.H{"items": items, "next_cursor": next}
 	if commissionView {
 		var summary retailSettlementSummary
-		err = db.Model(&RetailOrder{}).Where(scope+" = ? AND status IN ?", actor.OrganizationID, []string{"settlement", "settled"}).
+		err = db.Model(&RetailOrder{}).Where(scope+" = ? AND reseller_id IS NOT NULL AND status IN ?", actor.OrganizationID, []string{"settlement", "settled"}).
 			Select("COALESCE(SUM(CASE WHEN status = 'settlement' THEN " + retailCommissionCents + " ELSE 0 END), 0) AS settlement_cents, " +
 				"COALESCE(SUM(CASE WHEN status = 'settled' THEN " + retailCommissionCents + " ELSE 0 END), 0) AS settled_cents, " +
 				"COUNT(CASE WHEN status = 'settlement' AND reminder_count > 0 THEN 1 END) AS reminded").Scan(&summary).Error
@@ -446,7 +465,7 @@ func (s server) createRetailOrder(c *gin.Context) {
 	}
 	if input.ProductID == 0 || input.Quantity < 1 || input.Quantity > 10000 || !retailRequest.MatchString(input.RequestID) ||
 		(assisted && (input.CustomerID == 0 || input.Code != "")) ||
-		(direct && (!retailCode.MatchString(input.Code) || input.CustomerID != 0)) {
+		(direct && (input.Code != "" && !retailCode.MatchString(input.Code) || input.CustomerID != 0)) {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}
@@ -498,13 +517,16 @@ func (s server) createRetailOrder(c *gin.Context) {
 			if count == 0 {
 				return gorm.ErrRecordNotFound
 			}
-			row.ResellerID, row.CustomerID, row.Source, row.Status = actor.OrganizationID, input.CustomerID, "assisted", "confirmation"
-		} else {
+			row.ResellerID, row.CustomerID, row.Source, row.Status = &actor.OrganizationID, input.CustomerID, "assisted", "confirmation"
+		} else if input.Code != "" {
 			var promo retailPromotion
 			if err := tx.Where("code = ? AND manufacturer_id = ?", input.Code, offer.ManufacturerID).First(&promo).Error; err != nil {
 				return err
 			}
-			row.ResellerID, row.CustomerID, row.Source, row.Status = promo.ResellerID, actor.OrganizationID, "promotion", "payment"
+			row.ResellerID, row.CustomerID, row.Source, row.Status = &promo.ResellerID, actor.OrganizationID, "promotion", "payment"
+		} else {
+			row.CustomerID, row.Source, row.Status = actor.OrganizationID, "direct", "payment"
+			row.CommissionBPS = 0
 		}
 		return tx.Create(&row).Error
 	})
@@ -512,7 +534,7 @@ func (s server) createRetailOrder(c *gin.Context) {
 		err = lookup(db)
 	}
 	if err == nil {
-		s.publishWorkspaceEvent(c.Request.Context(), []uint64{row.ManufacturerID, row.ResellerID, row.CustomerID}, actor.OrganizationID, "retail_order", "新增一笔厂商软件直购订单")
+		s.publishWorkspaceEvent(c.Request.Context(), row.parties(), actor.OrganizationID, "retail_order", "新增一笔厂商软件直购订单")
 	}
 	retailRespond(c, gin.H{"id": strconv.FormatUint(row.ID, 10)}, err)
 }
@@ -601,7 +623,7 @@ func (s server) advanceRetailOrder(c *gin.Context) {
 		return tx.Model(&row).Updates(changes).Error
 	})
 	if err == nil && updatedOrder.ID != 0 {
-		s.publishWorkspaceEvent(c.Request.Context(), []uint64{updatedOrder.ManufacturerID, updatedOrder.ResellerID, updatedOrder.CustomerID}, actor.OrganizationID, "retail_order", "直购订单收款或结算状态已更新")
+		s.publishWorkspaceEvent(c.Request.Context(), updatedOrder.parties(), actor.OrganizationID, "retail_order", "直购订单收款或结算状态已更新")
 	}
 	retailRespond(c, nil, err)
 }

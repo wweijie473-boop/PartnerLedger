@@ -23,7 +23,8 @@ const toDate = date => date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shangh
 const prepared = props.action === 'submitInquiry' ? props.inquiryDraft : null
 const form = reactive({
   title: '', requirement: '', customerName: '', dueDate: '', summary: prepared?.summary ?? props.project?.inquiry?.summary ?? '',
-  product: prepared?.productId || props.project?.product || '', note: '', validUntil: toDate(future),
+  product: prepared?.productId || props.project?.product ||
+    (props.products.some(item => item.id === props.project?.preferredProduct) ? props.project.preferredProduct : ''), note: '', validUntil: toDate(future),
   deliveryDays: quoteAction && lastQuote ? lastQuote.deliveryDays : 15,
   lines: quoteAction && lastQuote ? lastQuote.lines.map(line => ({ ...line })) : [{ label: '软件用户授权', quantity: 1, unitPrice: '' }],
 })
@@ -89,7 +90,7 @@ function submit() {
     </template>
     <template v-else-if="action === 'submitInquiry'">
       <p v-if="prepared" class="ch-callout">已带入询价草稿，请核对产品和可发给厂商的摘要。</p>
-      <UiField label="询价产品" required v-slot="{ control }"><select v-bind="control" v-model="form.product" required><option value="" disabled>选择已发布产品</option><option v-for="item in products.filter(item => item.published)" :key="item.id" :value="item.id">{{ item.name }}</option></select></UiField>
+      <UiField label="询价产品" required v-slot="{ control }"><select v-bind="control" v-model="form.product" required><option value="" disabled>选择已发布产品</option><option v-for="item in products.filter(item => item.published)" :key="item.id" :value="item.id">{{ [item.name, item.version, item.category].filter(Boolean).join(' · ') }}</option></select></UiField>
       <div class="ch-assist"><p>仅发送询价所需字段，请勿包含客户联系人或内部预算。</p><UiButton v-if="!helpers" compact icon="request" @click="suggestFields">从原始需求整理字段</UiButton>
         <template v-else><p>本地规则仅摘取明确提及的字段。核对后可生成摘要，未知信息请留空。</p>
           <div class="ch-input-grid">

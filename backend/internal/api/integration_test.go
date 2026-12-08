@@ -162,6 +162,7 @@ func TestOrganizationIsolation(t *testing.T) {
 		err := db.Transaction(func(tx *gorm.DB) error {
 			for _, statement := range []string{
 				"DELETE FROM pl_channel_requests WHERE project_id IN (SELECT id FROM pl_channel_projects WHERE customer_id = ?)",
+				"DELETE FROM pl_channel_order_payments WHERE order_id IN (SELECT o.id FROM pl_channel_orders o JOIN pl_channel_projects p ON p.id = o.project_id WHERE p.customer_id = ?)",
 				"DELETE FROM pl_channel_orders WHERE project_id IN (SELECT id FROM pl_channel_projects WHERE customer_id = ?)",
 				"DELETE FROM pl_channel_quotes WHERE kind = 'sales' AND project_id IN (SELECT id FROM pl_channel_projects WHERE customer_id = ?)",
 				"DELETE FROM pl_channel_quotes WHERE kind = 'channel' AND project_id IN (SELECT id FROM pl_channel_projects WHERE customer_id = ?)",
@@ -194,7 +195,7 @@ func TestOrganizationIsolation(t *testing.T) {
 	}
 	request(http.MethodGet, "/api/channel/v1/organization-links", first, "", 403, nil)
 
-	create := `{"requestId":"aaaaaaaa-0000-4000-8000-000000000001","title":"Private project","requirement":"private customer text","dueDate":"2027-06-01"}`
+	create := fmt.Sprintf(`{"requestId":"aaaaaaaa-0000-4000-8000-000000000001","title":"Private project","requirement":"private customer text","dueDate":"2027-06-01","productId":"%d"}`, product.ID)
 	request(http.MethodPost, base, otherCustomer, create, 400, nil)
 	request(http.MethodPost, base, otherDealer, fmt.Sprintf(`{"requestId":"aaaaaaaa-0000-4000-8000-000000000001","customerId":"%d","title":"Private project","requirement":"Notes"}`, customerID), 404, nil)
 	var project, replay channel.View
@@ -211,6 +212,9 @@ func TestOrganizationIsolation(t *testing.T) {
 	}
 	if project.ID == "" || project.ID != replay.ID || replay.Revision != 1 || len(replay.Timeline) != 1 {
 		t.Fatalf("incorrect creation replay: %+v", replay)
+	}
+	if project.PreferredProduct != strconv.FormatUint(product.ID, 10) || project.PreferredProductName != product.Name || project.Product != "" {
+		t.Fatalf("marketplace selection did not carry into a private project: %+v", project)
 	}
 	request(http.MethodPost, base, customer, strings.ReplaceAll(create, "Private project", "Changed"), 409, nil)
 	path := base + "/" + project.ID
@@ -237,7 +241,7 @@ func TestOrganizationIsolation(t *testing.T) {
 	request(http.MethodGet, path, first, "", 200, &view)
 	assertSiteSearch(t, request, first, "ERP integration", "projects", "project", project.ID, true)
 	assertSiteSearch(t, request, first, "Private project", "projects", "project", project.ID, false)
-	for _, forbidden := range []string{"customerName", "requirement", "dueDate", "salesQuotes"} {
+	for _, forbidden := range []string{"customerName", "requirement", "dueDate", "salesQuotes", "preferredProduct", "preferredProductName"} {
 		if _, ok := view[forbidden]; ok {
 			t.Fatalf("manufacturer was sent %s", forbidden)
 		}

@@ -18,7 +18,11 @@ export function promotionScanOrigin(pageOrigin, lanOrigin) {
 }
 
 export function customerCheckoutLink(code, product) {
-  return '/login/customer?' + new URLSearchParams({ view: 'checkout', code, product })
+  return '/login/customer?' + new URLSearchParams({ view: 'checkout', ...(code && { code }), product })
+}
+
+export function customerInquiryLink(product) {
+  return '/login/customer?' + new URLSearchParams({ view: 'projects', create: '1', product })
 }
 
 export function customerOrderLink(orderID) {

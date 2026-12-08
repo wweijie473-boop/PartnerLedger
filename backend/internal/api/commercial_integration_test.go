@@ -135,6 +135,12 @@ func testProjectCommercial(t *testing.T, db *gorm.DB, request func(string, strin
 		strings.Contains(fmt.Sprint(vendorView.Timeline), "客户私有改价意见") || !slices.Contains(vendorView.Actions, "supply") {
 		t.Fatalf("vendor order view exposes sales data or cannot supply: %+v", vendorView)
 	}
+	testProjectPaymentLegs(t, request, send, path, dealer, vendor, customer, otherDealer, otherCustomer, otherVendor)
+	var paymentProject channel.View
+	request(http.MethodGet, path, dealer, "", 200, &paymentProject)
+	if paymentProject.Stage != "ordered" || paymentProject.Revision != project.Revision {
+		t.Fatalf("payment changed the fulfillment state: %+v", paymentProject)
+	}
 	act(vendor, "supply", 13, project.Revision, `{"note":"已交接授权"}`, 200)
 	act(dealer, "implement", 14, project.Revision, `{"note":"仅对下游的实施说明"}`, 200)
 	act(customer, "rectify", 15, project.Revision, `{"note":"仅对下游的整改要求"}`, 200)
@@ -153,5 +159,54 @@ func testProjectCommercial(t *testing.T, db *gorm.DB, request func(string, strin
 	if vendorView.Stage != "completed" || vendorView.ImplementationNote != "" || vendorView.Sales != nil ||
 		vendorView.Order.SalesQuoteID != "" || strings.Contains(history, "仅对下游") || !strings.Contains(history, "项目已验收") {
 		t.Fatalf("unexpected vendor completion projection: %+v", vendorView)
+	}
+}
+
+func testProjectPaymentLegs(t *testing.T, request func(string, string, string, string, int, any),
+	send func(string, string, string, string) *httptest.ResponseRecorder, path, dealer, vendor, customer, otherDealer, otherCustomer, otherVendor string) {
+	t.Helper()
+	base := path + "/payments"
+	read := func(token string) []channel.PaymentView {
+		t.Helper()
+		var rows struct{ Items []channel.PaymentView }
+		request("GET", base, token, "", 200, &rows)
+		return rows.Items
+	}
+	client, maker, partner := read(customer), read(vendor), read(dealer)
+	if len(client) != 1 || len(maker) != 1 || len(partner) != 2 || client[0].Leg != "customer" || maker[0].Leg != "channel" ||
+		client[0].AmountCents != 44997 || maker[0].AmountCents != 3900300 || client[0].Action != "submit" || maker[0].Action != "" ||
+		client[0].Status != "unrecorded" || maker[0].Status != "unrecorded" {
+		t.Fatalf("wrong payment projection or locked quote amounts: %v / %v / %v", client, maker, partner)
+	}
+	for _, token := range []string{otherDealer, otherCustomer, otherVendor} {
+		request("GET", base, token, "", 404, nil)
+		request("POST", base+"/channel/confirm", token, `{"reference":"fixture-channel"}`, 404, nil)
+	}
+	const customerRef = `{"reference":"fixture-customer"}`
+	const channelRef = `{"reference":"fixture-channel"}`
+	request("POST", base+"/channel/submit", customer, channelRef, 403, nil)
+	request("POST", base+"/customer/confirm", vendor, customerRef, 403, nil)
+	request("POST", base+"/channel/confirm", vendor, channelRef, 409, nil)
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- send("POST", base+"/customer/submit", customer, customerRef) }()
+	}
+	for range 2 {
+		if w := <-results; w.Code != 200 {
+			t.Fatalf("concurrent proof submission failed: %d %s", w.Code, w.Body)
+		}
+	}
+	request("POST", base+"/customer/submit", customer, `{"reference":"another-reference"}`, 409, nil)
+	request("POST", base+"/customer/confirm", dealer, customerRef, 200, nil)
+	request("POST", base+"/customer/confirm", dealer, customerRef, 200, nil)
+	request("POST", base+"/channel/submit", dealer, channelRef, 200, nil)
+	if rows := read(vendor); len(rows) != 1 || rows[0].Reference != "fixture-channel" || rows[0].Action != "confirm" || rows[0].Status != "submitted" {
+		t.Fatalf("vendor cannot review only its own transfer proof: %+v", rows)
+	}
+	request("POST", base+"/channel/confirm", vendor, channelRef, 200, nil)
+	for _, row := range read(dealer) {
+		if row.Status != "received" || row.ReceivedAt == nil || row.SubmittedAt == nil || row.Action != "" {
+			t.Fatalf("payment not reconciled: %+v", row)
+		}
 	}
 }

@@ -20,6 +20,7 @@ export const portalMenus = [
 ]
 
 export const portalResources = [
+  { label: '软件商城', href: '/retail-store', icon: 'catalog', description: '查找已发布的软件，直购或发起项目询价', keywords: '商品 软件 厂商 商城 采购 直购 询价' },
   { label: '了解我们', href: '#about', icon: 'info', description: '看看渠智链能帮软件采购团队做什么', keywords: '关于我们 PartnerLedger 官网 平台 介绍' },
   { label: '帮助', href: '#help', icon: 'info', description: '查找登录、注册和工作台入口说明', keywords: '登录 注册 指南 支持 使用帮助 新手' },
   { label: '界面组件', href: '/ui', icon: 'catalog', description: '查看界面组件、操作反馈和状态', keywords: '设计 组件 UI 界面' },

@@ -47,8 +47,9 @@ function openAcceptancePrint() {
       <UiCard v-if="project.requirement" title="采购需求">
         <p class="project-copy">{{ project.requirement }}</p>
       </UiCard>
-      <UiCard v-if="project.product || project.inquiry" title="产品与询价">
+      <UiCard v-if="project.product || project.inquiry || project.preferredProduct" title="产品与询价">
         <dl class="ch-facts">
+          <template v-if="project.preferredProduct && project.preferredProduct !== project.product"><dt>意向软件</dt><dd>{{ project.preferredProductName }}</dd></template>
           <template v-if="project.product"><dt>选用产品</dt><dd>{{ project.productName || products.find(item => item.id === project.product)?.name || project.product }}</dd></template>
           <template v-if="project.inquiry"><dt>询价摘要</dt><dd>{{ project.inquiry.summary }}</dd></template>
         </dl>
@@ -75,6 +76,7 @@ function openAcceptancePrint() {
           <UiButton compact variant="secondary" icon="print" @click="openAcceptancePrint">打印 / 导出实施验收单</UiButton>
         </div>
       </UiCard>
+      <slot name="payments" />
     </div>
     <UiCard title="项目时间线">
       <ol v-if="project.timeline.length" class="ch-timeline"><li v-for="(event,index) in [...project.timeline].reverse()" :key="event.at + ':' + index"><time :datetime="event.at">{{ clock(event.at) }}</time><strong>{{ event.label }}</strong><p v-if="event.detail">{{ event.detail }}</p></li></ol>

@@ -309,6 +309,62 @@ paths:
                           use_project_requirement: { type: boolean }
         default:
           $ref: '#/components/responses/Error'
+  /api/retail/v1/marketplace:
+    get:
+      summary: Browse published marketplace products and public direct prices
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string, pattern: '^[a-f0-9]{32}$' }, description: Existing reseller promotion code. Use either code or vendor. }
+        - { name: vendor, in: query, schema: { $ref: '#/components/schemas/ID' } }
+        - { name: product, in: query, schema: { $ref: '#/components/schemas/ID' } }
+        - { name: after, in: query, schema: { $ref: '#/components/schemas/ID' } }
+      responses:
+        '200':
+          description: Product page with an optional published storefront profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [items, next_cursor]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/MarketplaceProduct' }
+                          storefront: { type: object }
+                          next_cursor: { type: [string, 'null'] }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/retail/v1/orders:
+    post:
+      summary: Create a direct, promotion, or assisted retail order
+      description: Customers may supply a promotion code. Orders without a code have no reseller attribution. Resellers must supply an authorized customer ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [product_id, quantity, expected_unit_cents, request_id]
+              properties:
+                product_id: { $ref: '#/components/schemas/ID' }
+                customer_id: { $ref: '#/components/schemas/ID' }
+                code: { type: string, pattern: '^[a-f0-9]{32}$' }
+                quantity: { type: integer, minimum: 1, maximum: 10000 }
+                expected_unit_cents: { type: integer, minimum: 1 }
+                expected_annual: { type: boolean }
+                request_id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Returns the new or previously committed order ID
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/retail/v1/orders/requests/{requestId}:
     get:
       summary: Recover a committed retail order by its original submission ID
@@ -646,6 +702,9 @@ paths:
                 title: { type: string, minLength: 1, maxLength: 120 }
                 requirement: { type: string, minLength: 1, maxLength: 3000 }
                 dueDate: { type: string, format: date }
+                productId:
+                  $ref: '#/components/schemas/ID'
+                  description: Optional published product selected for the project. The reseller chooses the inquiry product when submitting it.
                 customerId:
                   $ref: '#/components/schemas/ID'
                   description: Required for a reseller. A customer uses its own organization from the session.
@@ -726,6 +785,54 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/ChannelProject'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/channel/v1/projects/{id}/payments:
+    get:
+      summary: Read payment legs and amounts from the order's locked quote versions
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      responses:
+        '200':
+          description: Only payment legs visible to the current organization and role
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/ProjectPayment' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/channel/v1/projects/{id}/payments/{leg}/{action}:
+    post:
+      summary: Submit a transfer reference as payer or confirm full receipt as payee
+      description: Repeating the same reference for the same action is idempotent. Confirmation requires the payer's reference. Fulfillment and project revision remain independent of payments.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ID' } }
+        - { name: leg, in: path, required: true, schema: { type: string, enum: [customer, channel] } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [submit, confirm] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reference]
+              additionalProperties: false
+              properties:
+                reference: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '409':
+          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
   /api/channel/v1/projects/{id}/opportunities:
@@ -1675,6 +1782,8 @@ components:
         dueDate: { type: string, format: date }
         product: { $ref: '#/components/schemas/ID' }
         productName: { type: string, description: Product name at inquiry submission. Returned only when the product ID is visible. }
+        preferredProduct: { $ref: '#/components/schemas/ID' }
+        preferredProductName: { type: string, description: Marketplace selection visible to the customer and reseller. }
         stage:
           type: string
           enum: [requested, customer_info, inquired, vendor_info, processing, channel_quoted, channel_revision, channel_wait, sales_quoted, sales_revision, confirmed, ordered, supplied, shipped, acceptance, rectification, completed]
@@ -1726,6 +1835,35 @@ components:
         id: { $ref: '#/components/schemas/ID' }
         username: { type: string }
         organization: { $ref: '#/components/schemas/Organization' }
+    ProjectPayment:
+      type: object
+      required: [leg, payer, payee, amountCents, status]
+      properties:
+        leg: { type: string, enum: [customer, channel] }
+        payer: { type: string }
+        payee: { type: string }
+        amountCents: { type: string, pattern: '^\d+$' }
+        status: { type: string, enum: [unrecorded, submitted, received] }
+        reference: { type: string }
+        submittedAt: { type: string, format: date-time }
+        receivedAt: { type: string, format: date-time }
+        action: { type: string, enum: [submit, confirm] }
+    MarketplaceProduct:
+      type: object
+      required: [product_id, manufacturer_id, manufacturer, name, version, unit_cents, annual]
+      properties:
+        product_id: { $ref: '#/components/schemas/ID' }
+        manufacturer_id: { $ref: '#/components/schemas/ID' }
+        manufacturer: { type: string }
+        name: { type: string }
+        version: { type: string }
+        description: { type: string }
+        category: { type: string }
+        license_term: { type: string }
+        support: { type: string }
+        unit_cents: { type: integer, minimum: 0, description: Zero indicates that direct checkout is unavailable. }
+        annual: { type: boolean }
+        media: { type: object }
     ProductInput:
       type: object
       required: [name, version]
@@ -1733,6 +1871,9 @@ components:
         name: { type: string, minLength: 1, maxLength: 150 }
         version: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 2000 }
+        category: { type: string, maxLength: 80 }
+        license_term: { type: string, maxLength: 120 }
+        support: { type: string, maxLength: 1000 }
         published: { type: boolean, default: false }
     Product:
       allOf:

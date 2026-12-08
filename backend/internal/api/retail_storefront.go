@@ -60,7 +60,7 @@ func (maker storefrontProfile) public() *publicStorefront {
 }
 
 func storefrontContent(name string, saved []byte) storefrontSettings {
-	settings := storefrontSettings{Title: name + "软件订购", CatalogTitle: "可订购软件", Theme: "blue", Layout: "grid"}
+	settings := storefrontSettings{Title: name + "软件订购", CatalogTitle: "软件目录", Theme: "blue", Layout: "grid"}
 	if len(saved) > 0 {
 		_ = json.Unmarshal(saved, &settings)
 	}
@@ -141,7 +141,7 @@ func (s server) getManufacturerStorefront(c *gin.Context) {
 		return
 	}
 	items := make([]offerCard, 0)
-	err = publishedOffers(db).Select(offerFields).Where("maker.id = ?", id).Order("product.id").Limit(12).Scan(&items).Error
+	err = marketplaceProducts(db).Select(offerFields).Where("maker.id = ?", id).Order("product.id").Limit(12).Scan(&items).Error
 	retailRespond(c, gin.H{"id": strconv.FormatUint(id, 10), "name": maker.Name,
 		"settings": storefrontContent(maker.Name, maker.Draft), "published": len(maker.Live) > 0, "items": items}, err)
 }

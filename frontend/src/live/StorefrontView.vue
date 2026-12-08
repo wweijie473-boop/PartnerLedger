@@ -1,9 +1,9 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { organizationLogo } from '../entrances.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { UiIcon, UiState } from '../ui/index.js'
-import { customerCheckoutLink } from './retailRequest.js'
+import { customerCheckoutLink, customerInquiryLink } from './retailRequest.js'
 import { imageThumbnail } from './manufacturerMedia.js'
 
 const props = defineProps({
@@ -11,9 +11,27 @@ const props = defineProps({
   settings: { type: Object, required: true },
   products: { type: Array, required: true },
   code: { type: String, default: '' },
+  marketplace: Boolean,
   preview: Boolean,
 })
-const logo = computed(() => props.settings.logo || organizationLogo(props.name, 'vendor'))
+const logo = computed(() => props.settings.logo || (props.marketplace ? '/brand/partnerledger-logo.png' : organizationLogo(props.name, 'vendor')))
+const search = ref('')
+const manufacturer = ref('')
+const category = ref('')
+const categoryName = item => item.category || '未分类'
+const manufacturers = computed(() => [...new Map(props.products.map(item => [item.manufacturer_id, item.manufacturer])).entries()]
+  .sort((left, right) => left[1].localeCompare(right[1], 'zh-CN')))
+const categories = computed(() => [...new Set(props.products.map(categoryName))].sort((left, right) => left.localeCompare(right, 'zh-CN')))
+const matching = computed(() => {
+  const terms = search.value.normalize('NFKC').trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean)
+  return props.products.filter(item => {
+    const text = [item.name, item.manufacturer, item.version, categoryName(item)].join(' ').normalize('NFKC').toLocaleLowerCase('zh-CN')
+    return (!manufacturer.value || item.manufacturer_id === manufacturer.value) &&
+      (!category.value || categoryName(item) === category.value) && terms.every(term => text.includes(term))
+  })
+})
+const authorization = item => item.annual ? '年度授权' : item.license_term || '以厂商说明为准'
+const manufacturerLink = id => '/retail-store?' + new URLSearchParams({ vendor: id })
 </script>
 
 <template>
@@ -23,44 +41,54 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
         <img v-if="logo" :src="imageThumbnail(logo)" alt="" referrerpolicy="no-referrer" class="brand-logo">
         <UiIcon v-else name="catalog" :size="26" />
         <strong>{{ name }}</strong>
-        <a v-if="!preview" href="/">渠智链</a>
+        <nav v-if="!preview" class="storefront-nav"><a v-if="!marketplace" href="/retail-store">软件商城</a><a href="/">渠智链首页</a></nav>
       </div>
     </header>
     <div class="storefront-wrap">
       <section class="storefront-hero" :class="{ 'has-cover': settings.cover }">
         <div class="hero-text">
-          <h1>{{ settings.title || '企业软件订购' }}</h1>
+          <h1>{{ settings.title || (marketplace ? '软件商城' : '企业软件订购') }}</h1>
           <p v-if="settings.intro">{{ settings.intro }}</p>
           <a v-if="products.length && !preview" href="#storefront-products">查看商品 <span aria-hidden="true">↓</span></a>
         </div>
         <img v-if="settings.cover" :src="settings.cover" alt="" referrerpolicy="no-referrer" class="hero-image">
       </section>
       <section id="storefront-products" class="product-section" aria-labelledby="storefront-catalog-title">
-        <h2 id="storefront-catalog-title">{{ settings.catalog_title || '可订购软件' }}</h2>
-        <div v-if="products.length" class="product-grid" :class="{ 'is-list': settings.layout === 'list' }">
-          <article v-for="item in products" :key="item.product_id" class="product-card">
+        <h2 id="storefront-catalog-title">{{ marketplace ? '软件目录' : settings.catalog_title || '产品目录' }}</h2>
+        <div v-if="products.length && !preview" class="marketplace-filters" role="search" aria-label="搜索软件">
+          <label>查找软件<input v-model="search" type="search" placeholder="软件名称、厂商或类别"></label>
+          <label v-if="marketplace">厂商<select v-model="manufacturer"><option value="">全部厂商</option><option v-for="[id, label] in manufacturers" :key="id" :value="id">{{ label }}</option></select></label>
+          <label>类别<select v-model="category"><option value="">全部类别</option><option v-for="label in categories" :key="label" :value="label">{{ label }}</option></select></label>
+        </div>
+        <div v-if="matching.length" class="product-grid" :class="{ 'is-list': settings.layout === 'list' }">
+          <article v-for="item in matching" :key="item.product_id" class="product-card">
             <img v-if="item.media?.cover" :src="imageThumbnail(item.media.cover)" :alt="item.name" loading="lazy" class="product-cover">
-            <p class="product-version">{{ item.version }}{{ item.annual ? ' · 年度授权' : '' }}</p>
+            <p class="product-version">{{ categoryName(item) }} · {{ item.version }}</p>
             <h3><img v-if="item.media?.icon" :src="imageThumbnail(item.media.icon)" loading="lazy" alt="" class="product-icon">{{ item.name }}</h3>
-            <p v-if="item.description" class="product-description">{{ item.description }}</p>
-            <details v-if="item.media?.gallery?.length" class="product-details">
-              <summary>查看商品详情图</summary>
-              <figure v-for="(photo, index) in item.media.gallery" :key="index">
+            <a v-if="marketplace" class="manufacturer-link" :href="manufacturerLink(item.manufacturer_id)">{{ item.manufacturer }}专区</a>
+            <dl class="product-facts"><dt>授权周期</dt><dd>{{ authorization(item) }}</dd></dl>
+            <details class="product-details">
+              <summary>商品详情</summary>
+              <p v-if="item.description" class="product-description">{{ item.description }}</p>
+              <dl class="product-facts"><dt>售后信息</dt><dd>{{ item.support || '请与厂商确认售后安排' }}</dd></dl>
+              <figure v-for="(photo, index) in item.media?.gallery" :key="index">
                 <img :src="photo.url" :alt="photo.caption || item.name" loading="lazy">
                 <figcaption v-if="photo.caption">{{ photo.caption }}</figcaption>
               </figure>
             </details>
             <div class="product-action">
-              <strong>{{ formatCents(BigInt(item.unit_cents)) }} <small>／份</small></strong>
-              <a v-if="code && !preview" class="store-order-link" :href="customerCheckoutLink(code, item.product_id)"
-                :aria-label="'登录并订购' + item.name">登录并订购</a>
+              <strong v-if="item.unit_cents > 0">{{ formatCents(BigInt(item.unit_cents)) }} <small>／份</small></strong>
+              <span v-else>项目询价</span>
+              <a v-if="!preview && item.unit_cents > 0" class="store-order-link" :href="customerCheckoutLink(code, item.product_id)"
+                :aria-label="'立即订购 ' + item.name">立即订购</a>
+              <a v-if="!preview" class="store-inquiry-link" :href="customerInquiryLink(item.product_id)"
+                :aria-label="'发起项目询价 ' + item.name">发起项目询价</a>
             </div>
           </article>
         </div>
-        <UiState v-else title="厂商暂未上架可订购产品" />
-        <p v-if="products.length && !code && !preview" class="storefront-help">请通过代理商提供的推广链接订购。</p>
+        <UiState v-else :title="products.length ? '没有匹配的软件' : '暂无已发布的软件'" />
       </section>
-      <footer class="storefront-footer">{{ name }} · 渠智链厂商专区</footer>
+      <footer class="storefront-footer">{{ name }} · 渠智链</footer>
     </div>
   </div>
 </template>
@@ -74,7 +102,8 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
 .storefront-brand { background:var(--store-surface); border-bottom:1px solid #dce1e8; }
 .brand-row { display:flex; align-items:center; gap:12px; min-height:64px; }
 .brand-row strong { font-size:1.125rem; min-width:0; }
-.brand-row a { margin-left:auto; flex:none; color:inherit; font-size:.875rem; }
+.storefront-nav { display:flex; flex-wrap:wrap; gap:10px 18px; justify-content:flex-end; margin-left:auto; }
+.storefront-nav a { color:inherit; font-size:.875rem; }
 .brand-logo { width:36px; height:36px; flex:none; object-fit:contain; }
 .storefront-hero { display:grid; margin-block:24px 32px; background:var(--store-bg); border-left:5px solid var(--store-accent); }
 .storefront-hero.has-cover { grid-template-columns:minmax(0,1fr) minmax(0,.9fr); }
@@ -84,6 +113,9 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
 .hero-text a { display:inline-flex; gap:8px; margin-top:20px; color:var(--store-accent); font-weight:600; }
 .hero-image { width:100%; height:100%; max-height:380px; min-height:180px; object-fit:cover; }
 .product-section h2 { margin:0 0 14px; font-size:1.35rem; }
+.marketplace-filters { display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px; margin-bottom:18px; }
+.marketplace-filters label { display:grid; gap:5px; min-width:0; font-size:.875rem; }
+.marketplace-filters :is(input, select) { width:100%; min-height:44px; padding:8px 10px; color:inherit; background:#fff; border:1px solid #c1cbdc; }
 .product-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr)); gap:14px; }
 .product-grid.is-list { grid-template-columns:minmax(0,1fr); }
 .product-card { display:flex; flex-direction:column; gap:8px; padding:20px; border:1px solid #dce1e8; background:var(--store-surface); }
@@ -95,15 +127,22 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
 .product-details figure { margin:10px 0 0; }
 .product-details figure img { display:block; width:100%; max-width:760px; height:auto; }
 .product-details figcaption { margin-top:4px; font-size:.875rem; }
-.product-version,.storefront-help,.storefront-footer { font-size:.875rem; }
+.product-version,.storefront-footer { font-size:.875rem; }
 .product-description { white-space:pre-wrap; }
+.manufacturer-link,.store-inquiry-link { color:var(--store-accent); }
+.product-facts { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin:0; font-size:.875rem; }
+.product-facts dd { margin:0; white-space:pre-wrap; }
+.product-details[open] > :is(p, dl) { margin-top:8px; }
 .product-action { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:12px; }
 .product-action strong { font-size:1.35rem; }
 .product-action small { font-size:.8rem; font-weight:400; }
 .store-order-link { display:inline-flex; align-items:center; min-height:44px; padding-inline:14px; background:var(--store-accent); color:#fff; text-decoration:none; }
 .store-order-link:hover { text-decoration:underline; }
+.store-inquiry-link { display:inline-flex; align-items:center; min-height:44px; }
 .storefront-footer { margin-top:26px; padding-block:20px; border-top:1px solid #dce1e8; }
 @media(max-width:620px) {
+  .marketplace-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .marketplace-filters label:first-child { grid-column:1 / -1; }
   .storefront-hero.has-cover { grid-template-columns:minmax(0,1fr); }
   .hero-image { height:180px; min-height:0; }
 }

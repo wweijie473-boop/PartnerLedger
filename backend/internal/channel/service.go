@@ -50,6 +50,7 @@ type CreateInput struct {
 	DueDate     string `json:"dueDate"`
 	CustomerID  string `json:"customerId"`
 	ResellerID  string `json:"resellerId"`
+	ProductID   string `json:"productId,omitempty"`
 }
 
 type ActionInput struct {
@@ -180,6 +181,14 @@ func (s Service) Create(ctx context.Context, actor data.User, input CreateInput)
 			return View{}, err
 		}
 	}
+	var productID uint64
+	if input.ProductID != "" {
+		var err error
+		productID, err = parseID(input.ProductID)
+		if err != nil {
+			return View{}, err
+		}
+	}
 	var result View
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		request, replay, err := claim(tx, actor.OrganizationID, "project:create", input.RequestID, input)
@@ -208,6 +217,14 @@ func (s Service) Create(ctx context.Context, actor data.User, input CreateInput)
 		p := channelProject{
 			CustomerID: actor.OrganizationID, ResellerID: organizations[0].ID,
 			Title: input.Title, Requirement: input.Requirement, DueDate: input.DueDate, Stage: requested, Revision: 1,
+		}
+		if productID != 0 {
+			var product data.Product
+			if err := tx.Select("id", "name").Clauses(clause.Locking{Strength: "SHARE"}).
+				Where("published = ?", true).Take(&product, productID).Error; err != nil {
+				return err
+			}
+			p.PreferredProductID, p.PreferredProductName = &product.ID, product.Name
 		}
 		customer := actor.Organization
 		label := "客户提交需求"

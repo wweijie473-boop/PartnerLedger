@@ -19,7 +19,7 @@ window.addEventListener('pageshow', reloadOnSessionChange)
 const path = window.location.pathname.replace(/\/+$/, '') || '/'
 const pages = {
   '/': ['软件渠道协作平台', () => import('./Portal.vue')],
-  '/retail-store': ['厂商订购专区', () => import('./live/RetailStore.vue')],
+  '/retail-store': ['软件商城', () => import('./live/RetailStore.vue')],
   '/ui': ['UI 组件库', () => import('./UiGallery.vue')],
   '/tables': ['表格工作台', () => import('./tables/TableStudio.vue')],
   '/login': ['登录', () => import('./LiveApp.vue')],

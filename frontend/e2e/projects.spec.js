@@ -49,6 +49,9 @@ async function mockProjectAPI(context, initial = []) {
     if (pathname === '/api/auth/logout') return reply(null)
     if (pathname === '/api/channel/v1/organization-links') return reply({ items: [organizations[role === 'dealer' ? 'customer' : 'dealer']] })
     const product = { id: '51', name: '示例 ERP', version: '1.0', published: true }
+    if (pathname === '/api/retail/v1/marketplace') {
+      return reply({ items: [{ ...product, product_id: product.id, manufacturer: organizations.vendor.name, unit_cents: 0 }], next_cursor: null })
+    }
     if (pathname === '/api/products') return reply({ items: [product], next_cursor: null })
     if (pathname === '/api/products/51') return reply(product)
     if (pathname === '/api/ai/workspace/route' && role === 'dealer') {
@@ -154,6 +157,19 @@ async function createProject(page, title) {
   await form.getByLabel('采购需求').fill('客户私有需求：库存管理和财务同步')
   await form.getByRole('button', { name: '提交需求' }).click()
 }
+
+test('bringing an inquiry-only marketplace product into a customer project preserves the selection through login', async ({ page, context }) => {
+  const api = await mockProjectAPI(context)
+  await page.goto('/login/customer?view=projects&create=1&product=51')
+  await login(page, 'customer_a', false)
+  const form = page.getByRole('dialog')
+  await expect(form.getByLabel('采购软件')).toHaveValue('51')
+  await expect(form.getByRole('option', { name: '示例厂商 · 示例 ERP · 1.0' })).toBeEnabled()
+  await form.getByLabel('项目名称').fill('商城选品测试')
+  await form.getByLabel('采购需求').fill('核对授权与实施方案')
+  await form.getByRole('button', { name: '提交需求' }).click()
+  await expect.poll(() => api.creates[0]?.productId).toBe('51')
+})
 
 test('the formal AI workspace carries the current project into an approved draft and recovers a lost response', async ({ page, context }) => {
   const requirement = '120 人的制造企业需要财务模块'

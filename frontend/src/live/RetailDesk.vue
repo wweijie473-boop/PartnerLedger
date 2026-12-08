@@ -30,8 +30,9 @@ const vendor = props.role === 'vendor'
 const dealer = props.role === 'dealer'
 const isCustomerOrderView = props.role === 'customer' && props.mode === 'retail-orders'
 const customerOrderDetail = isCustomerOrderView && orderID !== null
-const capable = /^[a-f0-9]{32}$/.test(code)
-const storefront = '/retail-store?' + new URLSearchParams({ code })
+const productParameter = params.get('product') ?? ''
+const capable = code ? /^[a-f0-9]{32}$/.test(code) : /^[1-9]\d*$/.test(productParameter)
+const storefront = code ? '/retail-store?' + new URLSearchParams({ code }) : '/retail-store'
 const checkoutMode = assisted || props.mode === 'retail-orders' && dealer ? 'assisted' : 'checkout'
 const orderJournalKey = 'partnerledger-retail-checkout:' + props.identity + ':' + checkoutMode
 const recoverable = assisted || checkout || props.mode === 'retail-orders' && !vendor
@@ -69,6 +70,7 @@ const labels = {
   settlement: '待厂商结算', settled: '已登记结算', declined: '客户已拒绝',
 }
 const tones = { confirmation: 'warning', payment: 'warning', paid: 'success', settlement: 'info', settled: 'success', declined: 'neutral' }
+const sourceLabels = { assisted: '代理商代下单', promotion: '推广获客', direct: '商城直购' }
 const makers = computed(() => promotionMakers.value.map(item => [item.id, item.name]))
 const selected = computed(() => offers.value.find(o => o.product_id === product.value))
 const detailOrder = computed(() => orders.value[0])
@@ -84,6 +86,7 @@ const settlementView = ['commission', 'manufacturer-settlements'].includes(props
 const receiptView = props.mode === 'manufacturer-receipts'
 const statusOptions = Object.entries(labels).filter(([key]) => {
   if (settlementView) return ['settlement', 'settled'].includes(key)
+  if (receiptView && key === 'paid') return true
   return props.role === 'customer' ? !['settlement', 'settled'].includes(key) : key !== 'paid'
 })
 const scanOrigin = promotionScanOrigin(location.origin, import.meta.env.DEV ? import.meta.env.VITE_PARTNERLEDGER_LAN_ORIGIN : '')
@@ -114,8 +117,9 @@ async function load() {
       offers.value = configured.items
       products.value = owned
     } else if (checkout) {
-      if (!capable) throw new Error('推广链接无效。')
-      const catalog = await readRetailCatalog(read, api + '/store/' + code)
+      if (!capable) throw new Error('订购链接无效。')
+      const endpoint = code ? '/store/' + code : '/marketplace?' + new URLSearchParams({ product: productParameter })
+      const catalog = (await readRetailCatalog(read, api + endpoint)).filter(item => item.unit_cents > 0)
       if (params.has('product') && !catalog.some(item => item.product_id === params.get('product'))) {
         offers.value = []
         throw new Error('链接所选产品已下架，请返回厂商商城重新选择。')
@@ -229,7 +233,7 @@ function submitOrder() {
     const item = selected.value
     if (!item || !Number.isInteger(quantity.value) || quantity.value < 1 || quantity.value > 10000) return
     const draft = { product_id:item.product_id, quantity:quantity.value, expected_unit_cents:item.unit_cents,
-      ...(assisted ? { customer_id:customer.value } : { code }) }
+      ...(assisted ? { customer_id: customer.value } : code ? { code } : {}) }
     await withRetailCheckoutLock(orderJournalKey, async () => {
       refreshPendingCheckout()
       if (pendingCheckout.value) return
@@ -317,7 +321,7 @@ function advance(row, action, refValue) {
     <CarbonNotice v-if="error" kind="error">{{ error }}</CarbonNotice>
     <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>
     <UiButton v-if="orderID !== null && !customerOrderDetail" compact @click="emit('navigate', mode)">查看全部订单</UiButton>
-    <p v-if="checkout && capable"><a :href="storefront">返回厂商商城</a></p>
+    <p v-if="checkout && capable"><a :href="storefront">{{ code ? '返回厂商专区' : '返回软件商城' }}</a></p>
     <UiCard v-if="pendingCheckout" title="待核对订单提交">
       <p class="muted">
         原订单商品编号 {{ pendingCheckout.product_id }} · {{ pendingCheckout.quantity }} 份 · 单价 {{ money(pendingCheckout.expected_unit_cents) }}
@@ -385,7 +389,7 @@ function advance(row, action, refValue) {
           <div><dt>软件版本</dt><dd>{{ detailOrder.product_version || '—' }}</dd></div>
           <div><dt>软件厂商</dt><dd>{{ detailOrder.manufacturer }}</dd></div>
           <div><dt>代理商</dt><dd>{{ detailOrder.reseller || '—' }}</dd></div>
-          <div><dt>订单来源</dt><dd>{{ detailOrder.source === 'assisted' ? '代理商代下单' : '推广获客' }}</dd></div>
+          <div><dt>订单来源</dt><dd>{{ sourceLabels[detailOrder.source] }}</dd></div>
           <div><dt>订购数量</dt><dd>{{ detailOrder.quantity }} 份</dd></div>
           <div><dt>订购单价</dt><dd>{{ detailOrder.unit_cents == null ? '—' : money(detailOrder.unit_cents) }}</dd></div>
           <div><dt>订单金额</dt><dd><strong>{{ money(detailOrder.total_cents) }}</strong></dd></div>
@@ -403,7 +407,7 @@ function advance(row, action, refValue) {
     </template>
 
     <template v-else-if="ledger">
-      <p v-if="vendor || dealer" class="muted">{{ vendor && receiptView ? '核对客户已付金额和凭证后登记收款，订单佣金会进入代理商结算台账。' : vendor ? '核对代理商、佣金金额和催办记录后，登记转账凭证。' : '厂商确认收款后可查看待结算金额，每笔订单每 24 小时可催结算一次。' }}</p>
+      <p v-if="vendor || dealer" class="muted">{{ vendor && receiptView ? '核对客户已付金额和凭证后登记收款。带代理商归属的订单按锁定比例计佣。' : vendor ? '核对代理商、佣金金额和催办记录后，登记转账凭证。' : '厂商确认收款后可查看待结算金额，每笔订单每 24 小时可催结算一次。' }}</p>
       <section v-if="summary" class="metric-grid workspace-finance-metrics" aria-label="结算概况">
         <UiMetricCard label="待结算佣金" :value="money(summary.settlement_cents)" icon="quote" />
         <UiMetricCard label="已结算佣金" :value="money(summary.settled_cents)" icon="check" />
@@ -418,14 +422,14 @@ function advance(row, action, refValue) {
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">订单和产品</th><th scope="col" role="columnheader">交易方</th><th scope="col" role="columnheader">来源</th><th scope="col" role="columnheader">金额</th><th v-if="isCustomerOrderView" scope="col" role="columnheader">下单与到期</th><th v-if="vendor || dealer" scope="col" role="columnheader">佣金</th><th scope="col" role="columnheader">状态与办理</th></tr></thead>
         <tbody role="rowgroup"><tr v-for="row in orders" :key="row.id" role="row">
           <td role="cell"><strong>{{ row.product_name }}</strong><small>订单 {{ row.id }} · {{ row.product_version }} · {{ row.quantity }} 份</small></td>
-          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">交易方</span>{{ vendor ? row.reseller : row.manufacturer }}<small v-if="vendor || dealer">{{ row.customer }}</small></td>
-          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">来源</span>{{ row.source === 'assisted' ? '帮客户下单' : '推广获客' }}</td>
+          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">交易方</span>{{ vendor ? row.reseller || row.customer : row.manufacturer }}<small v-if="dealer || vendor && row.reseller">{{ row.customer }}</small></td>
+          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">来源</span>{{ sourceLabels[row.source] }}</td>
           <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">金额</span>{{ money(row.total_cents) }}</td>
           <td v-if="isCustomerOrderView" role="cell">
             <span class="workspace-mobile-label" aria-hidden="true">下单与到期</span>
             <span>下单 {{ orderTime(row.created_at) }}</span><small>到期 {{ expiryText(row) }}</small>
           </td>
-          <td v-if="vendor || dealer" role="cell"><span class="workspace-mobile-label" aria-hidden="true">佣金</span><template v-if="row.commission && row.paid_at">{{ money(row.commission.cents) }} <small>{{ row.commission.rate_bps / 100 }}%</small></template><span v-else>{{ row.status === 'declined' ? '—' : '待收款' }}</span></td>
+          <td v-if="vendor || dealer" role="cell"><span class="workspace-mobile-label" aria-hidden="true">佣金</span><template v-if="row.commission && row.paid_at">{{ money(row.commission.cents) }} <small>{{ row.commission.rate_bps / 100 }}%</small></template><span v-else>{{ row.status === 'declined' || row.source === 'direct' ? '—' : '待收款' }}</span></td>
           <td class="retail-state workspace-record-action" role="cell">
             <CarbonStatusTag :tone="tones[row.status]">{{ labels[row.status] }}</CarbonStatusTag>
             <small v-if="row.commission?.reminder_count">催结算 {{ row.commission.reminder_count }} 次 · 最近 {{ new Date(row.commission.reminded_at).toLocaleString() }}</small>

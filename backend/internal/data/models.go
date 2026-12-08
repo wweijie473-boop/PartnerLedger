@@ -42,6 +42,10 @@ type Product struct {
 	Description    string        `json:"description"`
 	Published      bool          `json:"published"`
 	Media          *ProductMedia `json:"media,omitempty" gorm:"serializer:json"`
+
+	MarketplaceCategory string `json:"category,omitempty" gorm:"column:category"`
+	LicenseTerm         string `json:"license_term,omitempty"`
+	Support             string `json:"support,omitempty"`
 }
 
 type ProductMedia struct {

@@ -35,6 +35,9 @@ type channelProject struct {
 	Summary        string
 	Processed      bool
 	GapNote        string
+
+	PreferredProductID   *uint64
+	PreferredProductName string
 }
 
 type channelEvent struct {
@@ -79,6 +82,9 @@ type View struct {
 	SupplyNote         string       `json:"supplyNote,omitempty"`
 	ImplementationNote string       `json:"implementationNote,omitempty"`
 	Timeline           []eventView  `json:"timeline"`
+
+	PreferredProduct     string `json:"preferredProduct,omitempty"`
+	PreferredProductName string `json:"preferredProductName,omitempty"`
 }
 
 type inquiryView struct {
@@ -177,6 +183,10 @@ func projectView(p channelProject, role string, events []channelEvent, state com
 	}
 	if role != data.Manufacturer {
 		v.Requirement = &p.Requirement
+		if p.PreferredProductID != nil {
+			v.PreferredProduct = idString(*p.PreferredProductID)
+			v.PreferredProductName = p.PreferredProductName
+		}
 	}
 	applyCommercialView(&v, role, state, today)
 	if p.ProductID != nil && (role != data.Customer || len(state.salesQuotes) != 0) {

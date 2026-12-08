@@ -54,6 +54,13 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 	if showcase.Storefront.Settings.Title != "已发布专区" || len(showcase.Items) != 0 {
 		t.Fatal("a published storefront can be shown before offers exist without leaking drafts")
 	}
+	marketURL := fmt.Sprintf("%s/marketplace?product=%d", base, product.ID)
+	var market struct{ Items []offerCard }
+	request("GET", marketURL, "", "", 200, &market)
+	if len(market.Items) != 1 || market.Items[0].UnitCents != 0 {
+		t.Fatal("a published product without a retail offer must be discoverable for inquiry")
+	}
+	request("GET", base+"/marketplace?code=00000000000000000000000000000000", "", "", 404, nil)
 	var promo, replayPromo retailPromotion
 	createCode := fmt.Sprintf(`{"manufacturer_id":"%d"}`, product.ManufacturerID)
 	request("POST", base+"/promotion", dealer, createCode, 200, &promo)
@@ -76,6 +83,10 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 	if len(store.Items) != 1 || store.Items[0].ProductID != product.ID || !store.Items[0].Annual ||
 		store.Storefront.Settings.Title != "已发布专区" {
 		t.Fatal("promotion must show the correct vendor offer")
+	}
+	request("GET", base+"/marketplace?code="+promo.Code, "", "", 200, &store)
+	if len(store.Items) != 1 || store.Items[0].UnitCents != 101 || store.Storefront.Settings.Title != "已发布专区" {
+		t.Fatal("the old promotion code must continue to open the correct marketplace vendor")
 	}
 
 	const first = "a1070000-0000-4000-8000-000000000001"
@@ -221,6 +232,49 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 		t.Fatalf("unexpected operations totals: %+v", totals)
 	}
 	testChannelFinanceAndSupport(t, db, request, product.ManufacturerID, dealerID, self.ID, proxy.ID, dealer, vendor, customer, otherDealer, otherVendor)
+	request("PUT", offerURL, vendor, price(5000), 200, nil)
+	const publicRequest = "a1070000-0000-4000-8000-000000000003"
+	publicBody := fmt.Sprintf(`{"product_id":"%d","quantity":2,"expected_unit_cents":101,"request_id":%q}`, product.ID, publicRequest)
+	var publicOrder struct{ ID string }
+	request("POST", base+"/orders", customer, publicBody, 200, &publicOrder)
+	request("POST", base+"/orders", customer, publicBody, 200, &replay)
+	if publicOrder.ID == "" || replay.ID != publicOrder.ID {
+		t.Fatal("marketplace checkout created duplicate orders")
+	}
+	request("POST", base+"/orders", customer, fmt.Sprintf(`{"product_id":"%d","quantity":1,"expected_unit_cents":101,"request_id":%q}`, product.ID, publicRequest), 409, nil)
+	request("POST", row(publicOrder.ID, "receipt"), vendor, `{"reference":"fixture-marketplace"}`, 200, nil)
+	list.Items = nil
+	request("GET", base+"/orders?status=paid&order_id="+publicOrder.ID, customer, "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Source != "direct" || list.Items[0].Status != "paid" || list.Items[0].TotalCents != 202 || list.Items[0].Reseller != "" {
+		t.Fatalf("incorrect direct order: %+v", list.Items)
+	}
+	list.Items = nil
+	request("GET", base+"/orders?order_id="+publicOrder.ID, vendor, "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Commission != nil || list.Items[0].Receipt == nil || list.Items[0].Status != "paid" {
+		t.Fatalf("marketplace order should register receipts without commission: %+v", list.Items)
+	}
+	for _, target := range []struct{ query, token string }{
+		{"?order_id=", dealer}, {"?view=commission&order_id=", vendor},
+	} {
+		request("GET", base+"/orders"+target.query+publicOrder.ID, target.token, "", 200, &list)
+		if len(list.Items) != 0 {
+			t.Fatal("direct order leaked into partner records or the commission ledger")
+		}
+	}
+	if err := db.Model(&data.Product{}).Where("id = ?", product.ID).Update("published", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	request("GET", marketURL, "", "", 200, &market)
+	if len(market.Items) != 0 {
+		t.Fatal("unpublished software remains visible in the public marketplace")
+	}
+	request("GET", base+"/orders?order_id="+publicOrder.ID, customer, "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].TotalCents != 202 {
+		t.Fatal("unpublishing software hid a previously placed order")
+	}
+	if err := db.Model(&data.Product{}).Where("id = ?", product.ID).Update("published", true).Error; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAnnualExpiryUsesLocalCalendar(t *testing.T) {

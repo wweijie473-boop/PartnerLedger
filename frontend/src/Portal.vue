@@ -53,7 +53,7 @@ function showPhase(index) {
             <p class="pl-subtitle">客户提需求，代理商整理方案，厂商确认供货。三方在同一个项目里查看需求、报价和交付进度。</p>
             <div class="pl-hero-actions">
               <a class="pl-primary" href="/login/dealer">进入代理商工作台 <UiIcon name="forward" :size="15" /></a>
-              <a class="pl-secondary" href="/login/dealer?view=promotion">厂商直购与佣金</a>
+              <a class="pl-secondary" href="/retail-store">软件商城</a>
               <a class="pl-secondary" href="#journey">了解三方协作</a>
             </div>
           </div>

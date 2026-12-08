@@ -10,7 +10,7 @@ const code = params.get('code') || ''
 const vendor = params.get('vendor') || ''
 const products = ref([])
 const storefront = ref(null)
-const name = computed(() => storefront.value?.name || products.value[0]?.manufacturer || '厂商订购专区')
+const name = computed(() => storefront.value?.name || '软件商城')
 const settings = computed(() => storefront.value?.settings || {})
 const loading = ref(true)
 const error = ref('')
@@ -19,16 +19,13 @@ onUnmounted(() => controller.abort())
 
 onMounted(async () => {
   try {
-    let endpoint
-    if (/^[a-f\d]{32}$/.test(code)) endpoint = '/store/' + code
-    else if (!code && /^[1-9]\d*$/.test(vendor)) endpoint = '/showroom/' + vendor
-    else throw new Error('请从厂商专区链接或代理商推广二维码进入。')
+    const query = new URLSearchParams(code ? { code } : vendor ? { vendor } : {})
     products.value = await readRetailCatalog(async path => {
       const page = await requestApi(path, { signal: controller.signal })
       if (page.storefront) storefront.value = page.storefront
       return page
-    }, retailApi + endpoint)
-    document.title = name.value + ' · 渠智链厂商专区'
+    }, retailApi + '/marketplace?' + query)
+    document.title = name.value + ' · 渠智链'
   } catch (cause) {
     if (!controller.signal.aborted) error.value = cause.message
   } finally {
@@ -39,11 +36,11 @@ onMounted(async () => {
 
 <template>
   <main v-if="loading || error" class="storefront-status">
-    <UiState v-if="loading" state="loading" title="正在读取厂商专区" />
-    <UiState v-else state="error" :title="error"><a href="/">返回渠智链</a></UiState>
+    <UiState v-if="loading" state="loading" title="正在读取软件商城" />
+    <UiState v-else state="error" :title="error"><a :href="code || vendor ? '/retail-store' : '/'">{{ code || vendor ? '浏览软件商城' : '返回渠智链' }}</a></UiState>
   </main>
   <main v-else>
-    <StorefrontView :name="name" :settings="settings" :products="products" :code="code" />
+    <StorefrontView :name="name" :settings="settings" :products="products" :code="code" :marketplace="!code && !vendor" />
   </main>
 </template>
 

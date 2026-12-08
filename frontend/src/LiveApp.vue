@@ -84,7 +84,7 @@ function accessPath(nextMode, role = entry.value) {
 
 function customerRetailIntent() {
   const params = new URLSearchParams(location.search)
-  if (params.get('view') === 'checkout' && params.has('code')) return 'checkout'
+  if (params.get('view') === 'checkout' && (params.has('code') || params.has('product'))) return 'checkout'
   if (params.get('view') === 'retail-orders' && params.has('order_id')) return 'retail-orders'
   if (params.has('bind')) return 'account'
   return ''
@@ -92,7 +92,9 @@ function customerRetailIntent() {
 
 function identityLink(nextMode) {
   const path = accessPath(nextMode)
-  return entry.value === 'customer' && customerRetailIntent() ? path + location.search : path
+  const params = new URLSearchParams(location.search)
+  const marketplaceInquiry = params.get('view') === 'projects' && params.get('create') === '1' && params.has('product')
+  return entry.value === 'customer' && (customerRetailIntent() || marketplaceInquiry) ? path + location.search : path
 }
 
 function selectRole(role) {
@@ -518,7 +520,7 @@ function openOpportunity(id = '', projectId = '') {
       <WorkspaceShortcuts :pages="shortcuts" @navigate="navigate" />
     </template>
     <LiveProjects v-else-if="view === 'projects'" :key="navigationRevision" :request="authenticated" :role="entry"
-      :organization-id="organization.id" :user-id="user.id" @capture-opportunity="id => openOpportunity('',id)"
+      :organization-id="organization.id" :user-id="user.id" :show-payments="!isDealer || memberRole === 'OWNER'" @capture-opportunity="id => openOpportunity('',id)"
       @open-opportunity="id => openOpportunity(id)" @prepare-inquiry="id => navigate('requirement', { project: id })" />
     <LiveVisits v-else-if="view === 'visits' && isDealer" :request="authenticated" :scope="organization.id + ':' + user.id" @project="openProject" @opportunity="id => openOpportunity(id)" />
     <LiveOpportunities v-else-if="view === 'opportunities' && isDealer" :key="navigationRevision" :request="authenticated" :scope="organization.id + ':' + user.id" :project-id="captureProject" :capture="!!captureProject" @project="openProject" />

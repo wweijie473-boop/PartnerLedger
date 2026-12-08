@@ -158,6 +158,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       </a>
 
       <nav class="pl-main-nav" aria-label="主导航">
+        <a class="pl-nav-button" href="/retail-store">软件商城</a>
         <div v-for="menu in portalMenus" :key="menu.id" class="pl-menu"
           @pointerenter="hover($event, menu.id)" @pointerleave="leave($event, menu.id)" @focusout="focusOut($event, menu.id)">
           <button :id="'portal-toggle-' + menu.id" class="pl-nav-button" type="button"

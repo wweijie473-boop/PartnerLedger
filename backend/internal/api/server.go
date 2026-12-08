@@ -93,6 +93,8 @@ func NewWithMedia(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser Requir
 	projects.GET("/projects/:id", s.getChannelProject)
 	projects.GET("/projects/:id/opportunities", s.listProjectOpportunities)
 	projects.POST("/projects/:id/actions/:action", s.actOnChannelProject)
+	projects.GET("/projects/:id/payments", s.getProjectPayments)
+	projects.POST("/projects/:id/payments/:leg/:action", s.actOnProjectPayment)
 	projects.GET("/projects/:id/inquiry-draft", s.latestInquiryDraft)
 	projects.POST("/projects/:id/inquiry-draft", s.createInquiryDraft)
 	projects.GET("/opportunities/desk", s.opportunityDesk)

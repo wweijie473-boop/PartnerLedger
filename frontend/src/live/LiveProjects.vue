@@ -12,6 +12,8 @@ import ProjectFilters from '../channel/ProjectFilters.vue'
 import ProjectPriority from '../channel/ProjectPriority.vue'
 import CarbonProjectList from './CarbonProjectList.vue'
 import ProjectRelatedOpportunities from './ProjectRelatedOpportunities.vue'
+import ProjectPayments from './ProjectPayments.vue'
+import { readRetailCatalog, retailApi } from './retailRequest.js'
 import ChannelAction from '../channel/ChannelAction.vue'
 import { actionLabels, projectScopeLabels } from '../channel/domain.js'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
@@ -21,7 +23,7 @@ import { vPageFade } from '../ui/pageFade.js'
 import '../channel/workspace.css'
 import './carbon-projects.css'
 
-const props = defineProps({ request: Function, role: String, organizationId: String, userId: String, overview: Boolean, overviewHeading: Object })
+const props = defineProps({ request: Function, role: String, organizationId: String, userId: String, overview: Boolean, overviewHeading: Object, showPayments: Boolean })
 const emit = defineEmits(['capture-opportunity', 'open-opportunity', 'open-project', 'open-list', 'prepare-inquiry'])
 const repo = createHttpProjectRepository(props.request)
 const journal = createProjectWriteJournal(repo, props.organizationId, props.userId)
@@ -69,7 +71,7 @@ const contextLoading = ref(false)
 const contextError = ref('')
 const pendingProject = ref(null)
 const pendingStatus = computed(() => pending.value?.input.id === record.value?.id ? record.value : pendingProject.value)
-const form = reactive({ title: '', requirement: '', dueDate: '', organization: '' })
+const form = reactive({ title: '', requirement: '', dueDate: '', organization: '', product: '' })
 const detail = computed(() => record.value ? {
   ...record.value, actions: record.value.actions.filter(action => Object.hasOwn(actionLabels, action)),
 } : null)
@@ -195,7 +197,7 @@ function refreshProgress() {
   }
   return loadWorkspace({ foreground: true })
 }
-async function openAction(action) {
+async function openAction(action, preferredProduct = '') {
   detailRequest?.abort()
   actionRequest?.abort()
   formError.value = ''; contextError.value = ''; products.value = []; links.value = []
@@ -207,25 +209,19 @@ async function openAction(action) {
   const options = { signal: controller.signal }
   actionRequest = controller
   contextLoading.value = true
+  const read = path => props.request(path, options)
   try {
     if (action === 'create') {
-      const page = await props.request('/api/channel/v1/organization-links', options)
+      form.product = preferredProduct
+      const [page, catalog] = await Promise.all([read('/api/channel/v1/organization-links'), readRetailCatalog(read, retailApi + '/marketplace')])
       if (controller.signal.aborted) return
       links.value = page.items
       form.organization = links.value.length === 1 ? links.value[0].id : ''
+      products.value = catalog.map(item => ({ ...item, id: item.product_id }))
     } else {
-      let after = null
-      const visited = new Set()
-      do {
-        const params = new URLSearchParams({limit:'100'})
-        if (after) params.set('after',after)
-        const page = await props.request('/api/products?' + params, options)
-        if (controller.signal.aborted) return
-        products.value.push(...page.items.filter(item => item.published))
-        after = page.next_cursor
-        if (after && visited.has(after)) throw new Error('产品分页游标重复，请重新载入。')
-        if (after) visited.add(after)
-      } while (after)
+      const catalog = await readRetailCatalog(read, '/api/products?limit=100')
+      if (controller.signal.aborted) return
+      products.value = catalog.filter(item => item.published)
       try {
         const draft = await props.request('/api/channel/v1/projects/' + encodeURIComponent(actionProject.id) + '/inquiry-draft', options)
         if (!controller.signal.aborted && draft.projectRevision === actionProject.revision && products.value.some(item => item.id === draft.productId)) {
@@ -251,8 +247,13 @@ async function create() {
     formError.value = '请选择已关联的组织。'
     return
   }
+  if (form.product && !products.value.some(item => item.id === form.product)) {
+    formError.value = '原选软件已不可用，请重新选择产品。'
+    return
+  }
   await submit({ title:form.title.trim(), requirement:form.requirement.trim(),
     ...(form.dueDate ? {dueDate:form.dueDate} : {}),
+    ...(form.product ? {productId:form.product} : {}),
     [props.role === 'dealer' ? 'customerId' : 'resellerId']:form.organization })
 }
 async function checkPending() {
@@ -312,9 +313,11 @@ onMounted(async () => {
   if (unmounted) return
   if (!props.overview && !selected.value && projectParams().get('create') === '1') {
     const url = new URL(location.href)
+    const preferredProduct = url.searchParams.get('product') || ''
     url.searchParams.delete('create')
+    url.searchParams.delete('product')
     history.replaceState(history.state, '', url)
-    if (!pending.value && props.role !== 'vendor') openAction('create')
+    if (!pending.value && props.role !== 'vendor') openAction('create', preferredProduct)
   }
   if (!props.overview && !selected.value && savedList()) restoreListPosition(savedList())
   timer = setInterval(backgroundRefresh,20000)
@@ -378,6 +381,9 @@ onUnmounted(() => {
           <ProjectRelatedOpportunities :key="detail.id + ':' + relatedRevision" :project-id="detail.id" :repository="repo"
             @open="id => emit('open-opportunity', id)" />
         </template>
+        <template v-if="detail.order && showPayments" #payments>
+          <ProjectPayments :key="detail.id" :project="detail" :request="request" />
+        </template>
       </ProjectDetail>
     </div>
     <template v-else>
@@ -406,11 +412,15 @@ onUnmounted(() => {
         <div class="modal-actions"><UiButton :disabled="busy" @click="checkPending">检查最新记录</UiButton><UiButton :loading="busy" @click="retryPending">用原请求确认结果</UiButton></div>
       </div>
       <UiState v-else-if="contextLoading" state="loading" title="正在读取可选信息" />
-      <UiState v-else-if="contextError" state="error" :description="contextError" title="暂时无法办理"><UiButton @click="openAction(dialog)">重试</UiButton></UiState>
+      <UiState v-else-if="contextError" state="error" :description="contextError" title="暂时无法办理"><UiButton @click="openAction(dialog, form.product)">重试</UiButton></UiState>
       <template v-else-if="dialog === 'create'">
-        <UiState v-if="!links.length" title="尚未关联合作组织" description="请联系维护者配置客户与代理商的代理关系，再建立项目。" />
+        <UiState v-if="!links.length" title="尚未关联合作组织" description="建立项目需要已关联的代理商与客户。"><a :href="workspaceViewHref('account')">前往账号与组织</a></UiState>
         <form v-else class="form-grid" @submit.prevent="create">
           <UiField :label="role === 'dealer' ? '客户组织' : '经办代理商'" required v-slot="{control}"><select v-bind="control" v-model="form.organization" required><option disabled value="">选择已关联组织</option><option v-for="link in links" :key="link.id" :value="link.id">{{ link.name }}</option></select></UiField>
+          <UiField label="采购软件" v-slot="{control}"><select v-bind="control" v-model="form.product">
+            <option value="">暂未确定</option><option v-if="form.product && !products.some(item => item.id === form.product)" :value="form.product" disabled>原选软件已不可用</option>
+            <option v-for="item in products" :key="item.id" :value="item.id">{{ [item.manufacturer, item.name, item.version].filter(Boolean).join(' · ') }}</option>
+          </select></UiField>
           <UiField label="项目名称" required v-slot="{control}"><input v-bind="control" v-model="form.title" required maxlength="120"></UiField>
           <UiField label="采购需求" required v-slot="{control}"><textarea v-autogrow v-bind="control" v-model="form.requirement" required maxlength="3000" rows="4"></textarea></UiField>
           <UiField label="目标日期" v-slot="{control}"><input v-bind="control" v-model="form.dueDate" type="date"></UiField>

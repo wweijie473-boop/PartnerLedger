@@ -18,6 +18,9 @@ type productInput struct {
 	Name        string             `json:"name"`
 	Version     string             `json:"version"`
 	Description string             `json:"description"`
+	Category    *string            `json:"category"`
+	LicenseTerm *string            `json:"license_term"`
+	Support     *string            `json:"support"`
 	Published   bool               `json:"published"`
 	Media       *data.ProductMedia `json:"media"`
 }
@@ -71,6 +74,15 @@ func (s server) createProduct(c *gin.Context) {
 		Published:      input.Published,
 		Media:          input.Media,
 	}
+	if input.Category != nil {
+		product.MarketplaceCategory = *input.Category
+	}
+	if input.LicenseTerm != nil {
+		product.LicenseTerm = *input.LicenseTerm
+	}
+	if input.Support != nil {
+		product.Support = *input.Support
+	}
 	err := s.db.WithContext(c.Request.Context()).Create(&product).Error
 	productResult(c, http.StatusCreated, product, err)
 }
@@ -89,6 +101,11 @@ func (s server) updateProduct(c *gin.Context) {
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		values := map[string]any{
 			"name": input.Name, "version": input.Version, "description": input.Description, "published": input.Published,
+		}
+		for field, value := range map[string]*string{"category": input.Category, "license_term": input.LicenseTerm, "support": input.Support} {
+			if value != nil {
+				values[field] = *value
+			}
 		}
 		if input.Media != nil {
 			raw, err := json.Marshal(input.Media)
@@ -128,6 +145,18 @@ func readProduct(c *gin.Context) (productInput, bool) {
 		utf8.RuneCountInString(p.Version) > 100 || utf8.RuneCountInString(p.Description) > 2000 {
 		respond(c, http.StatusBadRequest, "invalid_product", nil)
 		return p, false
+	}
+	for _, field := range []struct {
+		value *string
+		limit int
+	}{{p.Category, 80}, {p.LicenseTerm, 120}, {p.Support, 1000}} {
+		if field.value != nil {
+			*field.value = strings.TrimSpace(*field.value)
+			if utf8.RuneCountInString(*field.value) > field.limit {
+				respond(c, http.StatusBadRequest, "invalid_product", nil)
+				return p, false
+			}
+		}
 	}
 	return p, true
 }

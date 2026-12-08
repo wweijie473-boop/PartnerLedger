@@ -19,7 +19,7 @@ const matches = computed(() => {
   const query = searchText.value.trim().toLocaleLowerCase()
   return products.value.filter(item =>
     (publication.value === 'all' || item.published === (publication.value === 'published')) &&
-    [item.name, item.version, item.description].some(value => value?.toLocaleLowerCase().includes(query)))
+    [item.name, item.version, item.category, item.description].some(value => value?.toLocaleLowerCase().includes(query)))
 })
 const cursor = ref(null)
 const loaded = ref(false)
@@ -35,7 +35,7 @@ const uploads = ref(0)
 const trackUpload = busy => { uploads.value += busy ? 1 : -1 }
 const formError = ref('')
 const notice = ref('')
-const form = reactive({ name: '', version: '', description: '', published: false, media: { icon: '', cover: '', gallery: [] } })
+const form = reactive({ name: '', version: '', category: '', license_term: '', support: '', description: '', published: false, media: { icon: '', cover: '', gallery: [] } })
 const pageController = new AbortController()
 let detailController
 
@@ -105,6 +105,7 @@ function openEditor(item) {
   activeId.value = item?.id ?? null
   Object.assign(form, {
     name: item?.name ?? '', version: item?.version ?? '',
+    category: item?.category ?? '', license_term: item?.license_term ?? '', support: item?.support ?? '',
     description: item?.description ?? '', published: item?.published ?? false,
     media: {
       icon: item?.media?.icon || '', cover: item?.media?.cover || '',
@@ -128,6 +129,7 @@ async function saveProduct() {
   if (!props.isManufacturer || saving.value || uploads.value) return
   formError.value = ''
   const body = { name: form.name.trim(), version: form.version.trim(), description: form.description.trim(),
+    category: form.category.trim(), license_term: form.license_term.trim(), support: form.support.trim(),
     published: form.published, media: { ...form.media, gallery: form.media.gallery.filter(photo => photo.url) } }
   if (!body.name || !body.version) {
     formError.value = '请填写产品名称和版本。'
@@ -163,7 +165,7 @@ async function saveProduct() {
   <p v-if="notice" class="catalog-feedback" role="status">{{ notice }}</p>
   <div>
     <div v-if="products.length" class="catalog-filters">
-      <CarbonSearch v-model="searchText" label="查找已加载产品" placeholder="名称、版本或说明" visible-label />
+      <CarbonSearch v-model="searchText" label="查找已加载产品" placeholder="名称、版本、类别或说明" visible-label />
       <label v-if="isManufacturer">发布状态 <select v-model="publication"><option value="all">全部</option><option value="published">已发布</option><option value="draft">未发布</option></select></label>
     </div>
     <UiCard v-if="!loaded && (loading || !listError)" flush><UiState state="loading" title="正在加载产品目录" /></UiCard>
@@ -207,6 +209,9 @@ async function saveProduct() {
         </div>
         <dl class="details">
           <dt>版本</dt><dd>{{ product.version }}</dd>
+          <dt>类别</dt><dd>{{ product.category || '未分类' }}</dd>
+          <dt>授权周期</dt><dd>{{ product.license_term || '待确认' }}</dd>
+          <dt>售后信息</dt><dd>{{ product.support || '待确认' }}</dd>
           <dt>产品说明</dt><dd>{{ product.description || '暂无' }}</dd>
         </dl>
         <ProductKnowledge :key="product.id" :product-id="product.id" :request="request" :editable="isManufacturer" />
@@ -217,6 +222,9 @@ async function saveProduct() {
     <form v-else-if="panel === 'editor'" class="form-grid" @submit.prevent="saveProduct">
       <UiField label="产品名称" required v-slot="{ control }"><input v-bind="control" v-model="form.name" maxlength="150" required /></UiField>
       <UiField label="版本" required v-slot="{ control }"><input v-bind="control" v-model="form.version" maxlength="100" required /></UiField>
+      <UiField label="软件类别" v-slot="{ control }"><input v-bind="control" v-model="form.category" maxlength="80" placeholder="例如 ERP、MES、财务软件" /></UiField>
+      <UiField label="授权周期" v-slot="{ control }"><input v-bind="control" v-model="form.license_term" maxlength="120" placeholder="例如永久授权或按年授权" /></UiField>
+      <UiField label="售后信息" v-slot="{ control }"><textarea v-autogrow v-bind="control" v-model="form.support" maxlength="1000" rows="3" /></UiField>
       <UiField label="产品说明" v-slot="{ control }"><textarea v-autogrow v-bind="control" v-model="form.description" maxlength="2000" rows="5"></textarea></UiField>
       <fieldset class="product-media-panel" :disabled="saving">
         <legend>商品图片</legend>
@@ -234,7 +242,7 @@ async function saveProduct() {
         <UiButton compact :disabled="form.media.gallery.length >= 6 || uploads > 0"
           @click="form.media.gallery.push({ url: '', caption: '' })">添加详情图</UiButton>
       </fieldset>
-      <label class="publish-option"><input v-model="form.published" type="checkbox" /> 发布给代理商</label>
+      <label class="publish-option"><input v-model="form.published" type="checkbox" /> 发布到公开软件商城</label>
       <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
       <div class="modal-actions">
         <UiButton :disabled="saving || uploads > 0" @click="closePanel">取消</UiButton>
