@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watchEffect } from 'vue'
+import { projectTodoRows } from './channel/domain.js'
 import { createHttpProjectRepository } from './channel/httpProjects.js'
 import CarbonProjectList from './live/CarbonProjectList.vue'
 import CarbonPageHeader from './ui/CarbonPageHeader.vue'
@@ -32,11 +33,14 @@ watchEffect(onCleanup => {
     .catch(cause => { if (!controller.signal.aborted) error.value = cause.message })
     .finally(() => { if (!controller.signal.aborted) loading.value = false })
 })
-const rows = computed(() => (props.projects ?? remote.value).filter(p => {
-  if (props.view === 'tickets') return p.isTodo
-  if (props.view === 'support') return ['ordered','shipped','supplied','acceptance','rectification','completed'].includes(p.stage)
-  return p.order || (props.view === 'orders' && p.stage === 'confirmed')
-}).filter(p => [p.id, p.title, p.customerName].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
+const rows = computed(() => {
+  const keyword = search.value.trim().toLowerCase()
+  const matches = (props.projects ?? remote.value).filter(project =>
+    [project.id, project.title, project.customerName].join(' ').toLowerCase().includes(keyword))
+  if (props.view === 'tickets') return projectTodoRows(matches)
+  if (props.view === 'support') return matches.filter(p => ['ordered','shipped','supplied','acceptance','rectification','completed'].includes(p.stage))
+  return matches.filter(p => p.order || (props.view === 'orders' && p.stage === 'confirmed'))
+})
 function lockedAmount(quotes, id) {
   const quote = quotes?.find(q => q.id === id)
   return quote ? formatCents(quoteCents(quote.total)) : '—'
@@ -58,7 +62,7 @@ const endpoints = [
   <CarbonPageHeader :title="title" />
   <section v-if="queues.includes(view)" class="dealer-panel">
     <p v-if="view === 'finance'">按订单锁定的报价版本核对渠道采购额与对客销售额，实际收付款以财务凭证为准。</p>
-    <p v-if="view === 'tickets'">按项目当前阶段列出需要本方处理的事项，打开项目即可办理。</p>
+    <p v-if="view === 'tickets'">待本方处理的项目在前，已验收的项目在后，各按目标日期从早到晚排列。</p>
     <label class="dealer-search">查找项目 <input v-model="search" placeholder="项目名称、客户或编号" type="search"></label>
     <UiState v-if="loading" state="loading" title="正在读取本组织的项目" />
     <UiState v-else-if="error" state="error" title="读取失败" :description="error"><UiButton @click="retry++">重试</UiButton></UiState>

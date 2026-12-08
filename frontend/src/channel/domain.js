@@ -14,6 +14,15 @@ export const stageLabels = {
 
 export const projectScopeLabels = { all: '全部项目', mine: '待我处理', partners: '协作方处理中' }
 
+export function projectTodoRows(projects) {
+  return projects.filter(project => project.isTodo || project.stage === 'completed').sort((a, b) => {
+    const groupOrder = Number(a.stage === 'completed') - Number(b.stage === 'completed')
+    if (groupOrder) return groupOrder
+    if (!a.dueDate || !b.dueDate) return Number(!a.dueDate) - Number(!b.dueDate)
+    return a.dueDate.localeCompare(b.dueDate)
+  })
+}
+
 export const actionLabels = {
   requestInfo: '要求补资料', replyInfo: '回复资料', submitInquiry: '提交厂商询价', withdrawInquiry: '撤回询价',
   channelQuote: '发送渠道报价', salesQuote: '发送对客报价', reviseChannel: '请求厂商改价', reviseSales: '请求修改方案',
