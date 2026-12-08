@@ -1,8 +1,10 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { UiButton, UiCard, UiField, UiState } from '../ui/index.js'
 import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import StorefrontView from './StorefrontView.vue'
+import ManufacturerImage from './ManufacturerImage.vue'
+import { manufacturerPreviewPath } from './manufacturerMedia.js'
 import { retailApi } from './retailRequest.js'
 
 const props = defineProps({ request: { type: Function, required: true } })
@@ -13,6 +15,16 @@ const loading = ref(false)
 const saving = ref('')
 const notice = ref('')
 const error = ref('')
+const uploads = ref(0)
+const logoPreview = ref('')
+const coverPreview = ref('')
+const trackUpload = busy => { uploads.value += busy ? 1 : -1 }
+const previewSettings = computed(() => {
+  const settings = { ...store.value?.settings }
+  if (manufacturerPreviewPath(settings.logo)) settings.logo = logoPreview.value
+  if (manufacturerPreviewPath(settings.cover)) settings.cover = coverPreview.value
+  return settings
+})
 const themes = [['blue', '商务蓝'], ['green', '松石绿'], ['amber', '暖橙'], ['ink', '墨紫']]
 
 async function load() {
@@ -24,7 +36,7 @@ async function load() {
 }
 
 async function save(publish) {
-  if (saving.value || !store.value) return
+  if (saving.value || uploads.value || !store.value) return
   saving.value = publish ? 'publish' : 'draft'
   notice.value = ''
   error.value = ''
@@ -66,12 +78,19 @@ onMounted(load)
             <UiField label="商品区标题" required v-slot="{ control }">
               <input v-bind="control" v-model.trim="store.settings.catalog_title" required maxlength="30">
             </UiField>
-            <UiField label="品牌标志图片" hint="填写可公开访问的 HTTPS 图片地址。" v-slot="{ control }">
-              <input v-bind="control" v-model.trim="store.settings.logo" inputmode="url" maxlength="1000">
-            </UiField>
-            <UiField label="主图" hint="选填，支持 HTTPS 图片地址。" v-slot="{ control }">
-              <input v-bind="control" v-model.trim="store.settings.cover" inputmode="url" maxlength="1000">
-            </UiField>
+            <ManufacturerImage v-model="store.settings.logo" label="品牌标志" :request="request"
+              @preview="logoPreview = $event" @busy="trackUpload" />
+            <ManufacturerImage v-model="store.settings.cover" label="专区主图" :request="request"
+              @preview="coverPreview = $event" @busy="trackUpload" />
+            <details>
+              <summary>使用外部图片地址</summary>
+              <UiField label="品牌标志地址" hint="支持公开的 HTTPS 图片地址。" v-slot="{ control }">
+                <input v-bind="control" v-model.trim="store.settings.logo" inputmode="url" maxlength="1000">
+              </UiField>
+              <UiField label="专区主图地址" v-slot="{ control }">
+                <input v-bind="control" v-model.trim="store.settings.cover" inputmode="url" maxlength="1000">
+              </UiField>
+            </details>
             <div class="store-editor-options">
               <UiField label="主题配色" v-slot="{ control }">
                 <select v-bind="control" v-model="store.settings.theme">
@@ -86,14 +105,14 @@ onMounted(load)
           <p v-if="error" role="alert">{{ error }}</p>
           <p v-if="notice" role="status">{{ notice }}</p>
           <div class="store-editor-actions">
-            <UiButton type="submit" :loading="saving === 'draft'" :disabled="!!saving">保存草稿</UiButton>
-            <UiButton type="submit" value="publish" variant="primary" :loading="saving === 'publish'" :disabled="!!saving">发布专区</UiButton>
+            <UiButton type="submit" :loading="saving === 'draft'" :disabled="!!saving || uploads > 0">保存草稿</UiButton>
+            <UiButton type="submit" value="publish" variant="primary" :loading="saving === 'publish'" :disabled="!!saving || uploads > 0">发布专区</UiButton>
           </div>
         </form>
       </UiCard>
       <section class="store-editor-preview" aria-label="专区预览">
         <h2>专区预览</h2>
-        <StorefrontView :name="store.name" :settings="store.settings" :products="store.items" preview />
+        <StorefrontView :name="store.name" :settings="previewSettings" :products="store.items" preview />
       </section>
     </div>
   </section>

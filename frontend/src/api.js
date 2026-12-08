@@ -8,6 +8,11 @@ const apiMessages = {
   not_found: '这条记录不存在或已不可见。',
   invalid_product: '请检查产品名称、版本和说明。',
   invalid_storefront: '请检查专区标题、介绍、图片地址及布局设置。',
+  invalid_media: '请选择 JPG、PNG 或 WebP 图片，单张原图最多 5 MB，详情图最多 6 张。',
+  invalid_media_reference: '这张图片不属于当前厂商，请重新上传。',
+  media_busy: '正在处理其他图片，请稍后重试。',
+  media_quota: '本厂商的图片存储额度已满。',
+  media_unavailable: '图片存储暂时不可用，请稍后重试。',
   invalid_product_knowledge: '请检查模块、授权范围和资料来源。',
   invalid_requirement: '请检查需求文字或已确认的需求字段。',
   invalid_request: '请检查输入后再试。',
@@ -44,10 +49,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function requestApi(path, { method = 'GET', token, body, signal, timeout = 12000 } = {}) {
+export async function requestApi(path, { method = 'GET', token, body, file, asBlob = false, signal, timeout = 12000 } = {}) {
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (file) headers['Content-Type'] = 'application/octet-stream'
   const deadline = AbortSignal.timeout(timeout)
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
 
@@ -56,11 +62,12 @@ export async function requestApi(path, { method = 'GET', token, body, signal, ti
     response = await fetch(path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal: requestSignal,
       cache: 'no-store',
       redirect: 'error',
     })
+    if (asBlob && response.ok) return await response.blob()
     envelope = await response.json().catch((error) => {
       if (requestSignal.aborted) throw error
       return null

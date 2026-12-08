@@ -4,6 +4,7 @@ import { organizationLogo } from '../entrances.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { UiIcon, UiState } from '../ui/index.js'
 import { customerCheckoutLink } from './retailRequest.js'
+import { imageThumbnail } from './manufacturerMedia.js'
 
 const props = defineProps({
   name: { type: String, required: true },
@@ -19,7 +20,7 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
   <div class="storefront" :class="'theme-' + (settings.theme || 'blue')">
     <header class="storefront-brand">
       <div class="storefront-wrap brand-row">
-        <img v-if="logo" :src="logo" alt="" referrerpolicy="no-referrer" class="brand-logo">
+        <img v-if="logo" :src="imageThumbnail(logo)" alt="" referrerpolicy="no-referrer" class="brand-logo">
         <UiIcon v-else name="catalog" :size="26" />
         <strong>{{ name }}</strong>
         <a v-if="!preview" href="/">渠智链</a>
@@ -38,9 +39,17 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
         <h2 id="storefront-catalog-title">{{ settings.catalog_title || '可订购软件' }}</h2>
         <div v-if="products.length" class="product-grid" :class="{ 'is-list': settings.layout === 'list' }">
           <article v-for="item in products" :key="item.product_id" class="product-card">
+            <img v-if="item.media?.cover" :src="imageThumbnail(item.media.cover)" :alt="item.name" loading="lazy" class="product-cover">
             <p class="product-version">{{ item.version }}{{ item.annual ? ' · 年度授权' : '' }}</p>
-            <h3>{{ item.name }}</h3>
+            <h3><img v-if="item.media?.icon" :src="imageThumbnail(item.media.icon)" loading="lazy" alt="" class="product-icon">{{ item.name }}</h3>
             <p v-if="item.description" class="product-description">{{ item.description }}</p>
+            <details v-if="item.media?.gallery?.length" class="product-details">
+              <summary>查看商品详情图</summary>
+              <figure v-for="(photo, index) in item.media.gallery" :key="index">
+                <img :src="photo.url" :alt="photo.caption || item.name" loading="lazy">
+                <figcaption v-if="photo.caption">{{ photo.caption }}</figcaption>
+              </figure>
+            </details>
             <div class="product-action">
               <strong>{{ formatCents(BigInt(item.unit_cents)) }} <small>／份</small></strong>
               <a v-if="code && !preview" class="store-order-link" :href="customerCheckoutLink(code, item.product_id)"
@@ -79,6 +88,13 @@ const logo = computed(() => props.settings.logo || organizationLogo(props.name, 
 .product-grid.is-list { grid-template-columns:minmax(0,1fr); }
 .product-card { display:flex; flex-direction:column; gap:8px; padding:20px; border:1px solid #dce1e8; background:var(--store-surface); }
 .product-card h3,.product-card p { margin:0; }
+.product-card h3 { display:flex; align-items:center; gap:8px; }
+.product-icon { width:28px; height:28px; object-fit:contain; flex:none; }
+.product-cover { width:100%; aspect-ratio: 16 / 9; object-fit:contain; background:var(--store-bg); }
+.product-details summary { cursor:pointer; color:var(--store-accent); }
+.product-details figure { margin:10px 0 0; }
+.product-details figure img { display:block; width:100%; max-width:760px; height:auto; }
+.product-details figcaption { margin-top:4px; font-size:.875rem; }
 .product-version,.storefront-help,.storefront-footer { font-size:.875rem; }
 .product-description { white-space:pre-wrap; }
 .product-action { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:12px; }

@@ -16,6 +16,7 @@ import (
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/auth"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/channel"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/media"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/tables"
 	"gorm.io/gorm"
 )
@@ -33,10 +34,16 @@ type server struct {
 	channel channel.Service
 	tables  tables.Service
 	events  *eventHub
+	media   *media.Store
+	uploads chan struct{}
 }
 
 func New(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser RequirementParser) http.Handler {
-	s := server{db: db, sql: sqlDB, cache: cache, auth: auth.New(db, cache), parser: parser, channel: channel.New(db), tables: tables.New(sqlDB), events: newEventHub()}
+	return NewWithMedia(db, sqlDB, cache, parser, nil)
+}
+
+func NewWithMedia(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser RequirementParser, store *media.Store) http.Handler {
+	s := server{db: db, sql: sqlDB, cache: cache, auth: auth.New(db, cache), parser: parser, channel: channel.New(db), tables: tables.New(sqlDB), events: newEventHub(), media: store, uploads: make(chan struct{}, 2)}
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.NoRoute(func(c *gin.Context) { respond(c, http.StatusNotFound, "not_found", nil) })
@@ -50,6 +57,9 @@ func New(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser RequirementPars
 	api.POST("/auth/register", s.register)
 	secured := api.Group("", s.requireAuth)
 	s.registerRetail(api, secured)
+	api.GET("/media/:id", s.publicMedia)
+	secured.POST("/manufacturer-media", s.requireManufacturer, s.uploadMedia)
+	secured.GET("/manufacturer-media/:id", s.requireManufacturer, s.previewMedia)
 	secured.POST("/auth/logout", s.logout)
 	secured.GET("/user/profile", func(c *gin.Context) { respond(c, http.StatusOK, "success", principal(c)) })
 	secured.GET("/org/current", func(c *gin.Context) { respond(c, http.StatusOK, "success", principal(c).Organization) })

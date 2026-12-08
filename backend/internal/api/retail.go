@@ -37,14 +37,15 @@ type retailOffer struct {
 func (retailOffer) TableName() string { return "pl_retail_offers" }
 
 type offerCard struct {
-	ProductID      uint64 `json:"product_id,string"`
-	ManufacturerID uint64 `json:"manufacturer_id,string"`
-	Manufacturer   string `json:"manufacturer"`
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	Description    string `json:"description"`
-	UnitCents      uint64 `json:"unit_cents"`
-	Annual         bool   `json:"annual"`
+	ProductID      uint64             `json:"product_id,string"`
+	ManufacturerID uint64             `json:"manufacturer_id,string"`
+	Manufacturer   string             `json:"manufacturer"`
+	Name           string             `json:"name"`
+	Version        string             `json:"version"`
+	Description    string             `json:"description"`
+	UnitCents      uint64             `json:"unit_cents"`
+	Annual         bool               `json:"annual"`
+	Media          *data.ProductMedia `json:"media,omitempty" gorm:"serializer:json"`
 }
 
 type retailPromotion struct {
@@ -135,7 +136,7 @@ func publishedOffers(db *gorm.DB) *gorm.DB {
 		Where("offer.active = ? AND product.published = ?", true, true)
 }
 
-const offerFields = "product.id AS product_id, product.manufacturer_id, maker.name AS manufacturer, product.name, product.version, product.description, offer.unit_cents, offer.annual"
+const offerFields = "product.id AS product_id, product.manufacturer_id, maker.name AS manufacturer, product.name, product.version, product.description, offer.unit_cents, offer.annual, product.media"
 
 func retailRespond(c *gin.Context, value any, err error) {
 	switch {

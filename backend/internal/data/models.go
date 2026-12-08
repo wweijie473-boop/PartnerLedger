@@ -35,10 +35,22 @@ func (u User) EffectiveRole() string {
 }
 
 type Product struct {
-	ID             uint64 `json:"id,string"`
-	ManufacturerID uint64 `json:"manufacturer_id,string"`
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	Description    string `json:"description"`
-	Published      bool   `json:"published"`
+	ID             uint64        `json:"id,string"`
+	ManufacturerID uint64        `json:"manufacturer_id,string"`
+	Name           string        `json:"name"`
+	Version        string        `json:"version"`
+	Description    string        `json:"description"`
+	Published      bool          `json:"published"`
+	Media          *ProductMedia `json:"media,omitempty" gorm:"serializer:json"`
+}
+
+type ProductMedia struct {
+	Icon    string       `json:"icon"`
+	Cover   string       `json:"cover"`
+	Gallery []MediaPhoto `json:"gallery"`
+}
+
+type MediaPhoto struct {
+	URL     string `json:"url"`
+	Caption string `json:"caption"`
 }

@@ -70,7 +70,7 @@ func storefrontContent(name string, saved []byte) storefrontSettings {
 var storefrontBrandPath = regexp.MustCompile(`^/brand/[a-zA-Z0-9_.-]+\.(png|webp|jpg|jpeg)$`)
 
 func storefrontImage(value string) bool {
-	if value == "" || storefrontBrandPath.MatchString(value) {
+	if _, uploaded := mediaID(value); uploaded || value == "" || storefrontBrandPath.MatchString(value) {
 		return true
 	}
 	if len(value) > 1000 {
@@ -156,6 +156,15 @@ func (s server) saveManufacturerStorefront(c *gin.Context) {
 	}
 	if !input.Settings.validate() {
 		respond(c, http.StatusBadRequest, "invalid_storefront", nil)
+		return
+	}
+	var uploads []string
+	for _, value := range []string{input.Settings.Logo, input.Settings.Cover} {
+		if _, uploaded := mediaID(value); uploaded {
+			uploads = append(uploads, value)
+		}
+	}
+	if !s.validateOwnedMedia(c, uploads...) {
 		return
 	}
 	content, err := json.Marshal(input.Settings)

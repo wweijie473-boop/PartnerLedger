@@ -20,6 +20,7 @@ import (
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/auth"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/config"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/media"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/tables"
 )
 
@@ -156,7 +157,9 @@ func run(args []string) error {
 		maas := ai.NewMaaSProvider(cfg.MaaSEndpoint, cfg.MaaSAPIKey, cfg.MaaSModel)
 		parser = ai.NewWorkspaceProvider(maas, deepSeek)
 	}
-	return serve(cfg.HTTPAddr, api.New(db, sqlDB, cache, parser))
+	store := media.NewStore(os.Getenv("PARTNERLEDGER_MEDIA_ENDPOINT"), os.Getenv("PARTNERLEDGER_MEDIA_BUCKET"),
+		os.Getenv("PARTNERLEDGER_MEDIA_ACCESS_KEY"), os.Getenv("PARTNERLEDGER_MEDIA_SECRET_KEY"))
+	return serve(cfg.HTTPAddr, api.NewWithMedia(db, sqlDB, cache, parser, store))
 }
 
 func serve(addr string, handler http.Handler) error {

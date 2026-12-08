@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -14,10 +15,11 @@ import (
 )
 
 type productInput struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Description string `json:"description"`
-	Published   bool   `json:"published"`
+	Name        string             `json:"name"`
+	Version     string             `json:"version"`
+	Description string             `json:"description"`
+	Published   bool               `json:"published"`
+	Media       *data.ProductMedia `json:"media"`
 }
 
 func (s server) catalog(c *gin.Context) *gorm.DB {
@@ -58,7 +60,7 @@ func (s server) getProduct(c *gin.Context) {
 
 func (s server) createProduct(c *gin.Context) {
 	input, ok := readProduct(c)
-	if !ok {
+	if !ok || !s.validProductMedia(c, input.Media) {
 		return
 	}
 	product := data.Product{
@@ -67,6 +69,7 @@ func (s server) createProduct(c *gin.Context) {
 		Version:        input.Version,
 		Description:    input.Description,
 		Published:      input.Published,
+		Media:          input.Media,
 	}
 	err := s.db.WithContext(c.Request.Context()).Create(&product).Error
 	productResult(c, http.StatusCreated, product, err)
@@ -78,15 +81,23 @@ func (s server) updateProduct(c *gin.Context) {
 		return
 	}
 	input, ok := readProduct(c)
-	if !ok {
+	if !ok || !s.validProductMedia(c, input.Media) {
 		return
 	}
 	manufacturer := principal(c).OrganizationID
 	var product data.Product
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		write := tx.Model(&data.Product{}).Where("id = ? AND manufacturer_id = ?", id, manufacturer).Updates(map[string]any{
+		values := map[string]any{
 			"name": input.Name, "version": input.Version, "description": input.Description, "published": input.Published,
-		})
+		}
+		if input.Media != nil {
+			raw, err := json.Marshal(input.Media)
+			if err != nil {
+				return err
+			}
+			values["media"] = string(raw)
+		}
+		write := tx.Model(&data.Product{}).Where("id = ? AND manufacturer_id = ?", id, manufacturer).Updates(values)
 		if write.Error != nil {
 			return write.Error
 		}

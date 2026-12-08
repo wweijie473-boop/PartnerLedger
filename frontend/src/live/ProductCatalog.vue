@@ -5,6 +5,7 @@ import { UiBadge, UiButton, UiCard, UiField, UiIconTile, UiState } from '../ui/i
 import CarbonSearch from '../ui/CarbonSearch.vue'
 import CarbonPageHeader from '../ui/CarbonPageHeader.vue'
 import ProductKnowledge from './ProductKnowledge.vue'
+import ManufacturerImage from './ManufacturerImage.vue'
 
 const props = defineProps({
   request: { type: Function, required: true },
@@ -30,15 +31,17 @@ const product = ref(null)
 const detailError = ref(null)
 const detailLoading = ref(false)
 const saving = ref(false)
+const uploads = ref(0)
+const trackUpload = busy => { uploads.value += busy ? 1 : -1 }
 const formError = ref('')
 const notice = ref('')
-const form = reactive({ name: '', version: '', description: '', published: false })
+const form = reactive({ name: '', version: '', description: '', published: false, media: { icon: '', cover: '', gallery: [] } })
 const pageController = new AbortController()
 let detailController
 
 const dialogOpen = computed({
   get: () => panel.value !== '',
-  set: (open) => { if (!open && !saving.value) closePanel() },
+  set: (open) => { if (!open && !saving.value && !uploads.value) closePanel() },
 })
 const title = computed(() => panel.value === 'editor' ? (activeId.value ? '编辑产品' : '新增产品') : '产品详情')
 
@@ -103,6 +106,10 @@ function openEditor(item) {
   Object.assign(form, {
     name: item?.name ?? '', version: item?.version ?? '',
     description: item?.description ?? '', published: item?.published ?? false,
+    media: {
+      icon: item?.media?.icon || '', cover: item?.media?.cover || '',
+      gallery: (item?.media?.gallery || []).map(photo => ({ ...photo })),
+    },
   })
   formError.value = ''
   detailError.value = null
@@ -110,10 +117,18 @@ function openEditor(item) {
   panel.value = 'editor'
 }
 
+function movePhoto(index, position) {
+  const photos = form.media.gallery
+  const photo = photos[index]
+  photos[index] = photos[position]
+  photos[position] = photo
+}
+
 async function saveProduct() {
-  if (!props.isManufacturer || saving.value) return
+  if (!props.isManufacturer || saving.value || uploads.value) return
   formError.value = ''
-  const body = { name: form.name.trim(), version: form.version.trim(), description: form.description.trim(), published: form.published }
+  const body = { name: form.name.trim(), version: form.version.trim(), description: form.description.trim(),
+    published: form.published, media: { ...form.media, gallery: form.media.gallery.filter(photo => photo.url) } }
   if (!body.name || !body.version) {
     formError.value = '请填写产品名称和版本。'
     return
@@ -203,11 +218,27 @@ async function saveProduct() {
       <UiField label="产品名称" required v-slot="{ control }"><input v-bind="control" v-model="form.name" maxlength="150" required /></UiField>
       <UiField label="版本" required v-slot="{ control }"><input v-bind="control" v-model="form.version" maxlength="100" required /></UiField>
       <UiField label="产品说明" v-slot="{ control }"><textarea v-autogrow v-bind="control" v-model="form.description" maxlength="2000" rows="5"></textarea></UiField>
+      <fieldset class="product-media-panel" :disabled="saving">
+        <legend>商品图片</legend>
+        <ManufacturerImage v-model="form.media.icon" label="产品图标" :request="request" @busy="trackUpload" />
+        <ManufacturerImage v-model="form.media.cover" label="商品封面" :request="request" @busy="trackUpload" />
+        <div v-for="(photo, index) in form.media.gallery" :key="index" class="product-gallery-editor">
+          <ManufacturerImage v-model="photo.url" :label="'详情图 ' + (index + 1)" :request="request" @busy="trackUpload" />
+          <UiField label="图片说明" v-slot="{ control }"><input v-bind="control" v-model.trim="photo.caption" maxlength="160"></UiField>
+          <div class="modal-actions">
+            <UiButton compact :disabled="index === 0 || uploads > 0" @click="movePhoto(index, index - 1)">上移</UiButton>
+            <UiButton compact :disabled="index === form.media.gallery.length - 1 || uploads > 0" @click="movePhoto(index, index + 1)">下移</UiButton>
+            <UiButton compact :disabled="uploads > 0" @click="form.media.gallery.splice(index, 1)">移除此图</UiButton>
+          </div>
+        </div>
+        <UiButton compact :disabled="form.media.gallery.length >= 6 || uploads > 0"
+          @click="form.media.gallery.push({ url: '', caption: '' })">添加详情图</UiButton>
+      </fieldset>
       <label class="publish-option"><input v-model="form.published" type="checkbox" /> 发布给代理商</label>
       <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
       <div class="modal-actions">
-        <UiButton :disabled="saving" @click="closePanel">取消</UiButton>
-        <UiButton type="submit" variant="primary" :loading="saving">保存产品</UiButton>
+        <UiButton :disabled="saving || uploads > 0" @click="closePanel">取消</UiButton>
+        <UiButton type="submit" variant="primary" :loading="saving" :disabled="uploads > 0">保存产品</UiButton>
       </div>
     </form>
   </ElDialog>
@@ -222,4 +253,7 @@ async function saveProduct() {
 .catalog-feedback, .catalog-more { margin-block: var(--ui-space-4); font-size: var(--ui-text-sm); }
 .catalog-more { display: flex; align-items: center; gap: var(--ui-space-3); }
 .publish-option { display: flex; align-items: center; gap: var(--ui-space-2); font-size: var(--ui-text-sm); }
+.product-media-panel,.product-gallery-editor { display:grid; gap:12px; min-width:0; }
+.product-media-panel { margin:0; padding:12px; border:1px solid var(--ui-border); }
+.product-gallery-editor { padding-top:10px; border-top:1px solid var(--ui-border); }
 </style>
