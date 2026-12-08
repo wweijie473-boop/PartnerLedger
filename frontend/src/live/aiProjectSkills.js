@@ -68,10 +68,10 @@ export async function queryProductMatches(ctx, requirement) {
   return (await ctx.post('/api/ai/match-products', requirement)).items
 }
 
-export async function prepareInquirySkill(ctx, { intent, source, project, manual = false }) {
+export async function prepareInquirySkill(ctx, { intent, source, project, manual = false, provider = null }) {
   const extracted = manual
     ? {}
-    : await ctx.post('/api/ai/parse-requirement', { text: source }, 32000)
+    : await ctx.post('/api/ai/parse-requirement', provider ? { text: source, provider } : { text: source }, 32000)
 
   const fields = editableRequirement(extracted)
   const normalized = normalizeRequirement(fields)

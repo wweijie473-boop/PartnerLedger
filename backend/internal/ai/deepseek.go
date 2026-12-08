@@ -127,6 +127,7 @@ type DeepSeek struct {
 	endpoint           string
 	apiKey             string
 	omitResponseFormat bool
+	omitThinking       bool
 	models             []string
 	audioModels        []string
 	now                func() time.Time
@@ -576,7 +577,7 @@ func (d *DeepSeek) invokePayload(ctx context.Context, model string, messages []a
 	if !d.omitResponseFormat {
 		payload.ResponseFormat = map[string]string{"type": "json_object"}
 	}
-	if disableThinking {
+	if disableThinking && !d.omitThinking {
 		payload.Thinking = map[string]string{"type": "disabled"}
 	}
 	body, err := json.Marshal(payload)
@@ -610,7 +611,7 @@ func (d *DeepSeek) invokePayload(ctx context.Context, model string, messages []a
 		return nil, outcomeQuotaOrModelMissing, ErrUnavailable
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 		return nil, outcomeTransientUnavailable, ErrUnavailable
-	case resp.StatusCode == http.StatusBadRequest && disableThinking && bytes.Contains(lowerErr, []byte("thinking")):
+	case resp.StatusCode == http.StatusBadRequest && payload.Thinking != nil && bytes.Contains(lowerErr, []byte("thinking")):
 		return d.invokePayload(ctx, model, messages, maxTokens, false)
 	case resp.StatusCode != http.StatusOK:
 		return nil, outcomeInvalidOutput, ErrResponse

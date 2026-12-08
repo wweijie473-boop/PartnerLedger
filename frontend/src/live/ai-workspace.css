@@ -553,6 +553,36 @@ main.workspace-content:has(.ai-codex-shell) :is(.live-links, .demo-footer) {
   font-size: 12px;
 }
 
+.ai-model-settings-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 34px;
+  margin-top: 8px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cx-ink);
+  font-size: 13px;
+  text-align: start;
+}
+
+.ai-model-settings-link span:nth-child(2) { color: var(--cx-ink-secondary); }
+.ai-model-settings-link:hover:not(:disabled) { background: var(--cx-sidebar-hover); }
+.ai-model-settings-link:disabled { opacity: .55; }
+
+.ai-model-settings {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-model-settings .ai-preference-options { justify-self: start; }
+.ai-model-settings p { margin: 0; }
+.ai-model-disclosure { color: var(--dlg-ink-secondary); }
+
 .ai-conversation-actions {
   min-width: 146px;
   padding: 4px;
@@ -1587,8 +1617,11 @@ main.workspace-content:has(.ai-codex-shell) :is(.live-links, .demo-footer) {
 }
 
 .ai-model-label {
+  max-width: min(200px, 27vw);
+  overflow: hidden;
   color: var(--cx-ink-muted);
   font-size: 12px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { effectScope, ref } from 'vue'
+import { currentWorkspaceModel, saveSession, saveWorkspaceModel } from '../src/auth-session.js'
 import { createAiSessionStore } from '../src/live/aiChatSessions.js'
 import { createWorkflowJournal } from '../src/live/aiWorkflowJournal.js'
 import { formatBubbleHtml } from '../src/live/aiMarkdown.js'
 import { routeLocalWorkspace } from '../src/live/aiSkillCatalog.js'
+import { streamWorkspaceChat } from '../src/live/aiStreamClient.js'
 import { shouldSendOnEnter, useAiWorkspacePreferences } from '../src/live/aiWorkspacePreferences.js'
 import { useAiComposerDrafts } from '../src/live/useAiComposerDrafts.js'
 import { useAiConversation } from '../src/live/useAiConversation.js'
@@ -18,6 +20,44 @@ function memoryStorage() {
     removeItem: key => { map.delete(key) },
   }
 }
+
+test('自定义 API 只用于当前登录会话，连接失效时保留平台切换选择', async () => {
+  const globals = Object.getOwnPropertyDescriptors(globalThis)
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: memoryStorage() })
+  Object.defineProperty(globalThis, 'isSecureContext', { configurable: true, value: true })
+
+  const custom = { endpoint: 'https://api.example.com/v1', model: 'fixture', api_key: 'unit-test-key' }
+  const messages = [{ role: 'user', content: '采购进度' }]
+  const bodies = []
+  const fetchImpl = async (_path, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(null, { status: 404 })
+  }
+
+  try {
+    saveSession({ token: 'first-login', expiresAt: Date.now() + 60000 })
+    assert.equal(currentWorkspaceModel(), null)
+    assert.equal(saveWorkspaceModel(custom), true)
+    const reloaded = await import('../src/auth-session.js?model-reload')
+    assert.deepEqual(reloaded.currentWorkspaceModel(), custom)
+
+    await assert.rejects(() => streamWorkspaceChat({ messages, provider: currentWorkspaceModel(), fetchImpl }),
+      { status: 503, code: 'custom_ai_unavailable' })
+    assert.deepEqual(bodies.at(-1), { messages, provider: custom })
+    assert.deepEqual(currentWorkspaceModel(), custom)
+
+    saveSession({ token: 'second-login', expiresAt: Date.now() + 60000 })
+    assert.equal(currentWorkspaceModel(), null)
+    assert.deepEqual(await streamWorkspaceChat({ messages, fetchImpl }), { unsupported: true })
+    assert.deepEqual(bodies.at(-1), { messages })
+  } finally {
+    saveSession(null)
+    for (const key of ['sessionStorage', 'isSecureContext']) {
+      if (globals[key]) Object.defineProperty(globalThis, key, globals[key])
+      else delete globalThis[key]
+    }
+  }
+})
 
 test('新对话与历史对话分别保留待发送的文字、附件和项目上下文', async () => {
   const scope = effectScope()

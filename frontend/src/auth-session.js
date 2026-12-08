@@ -24,6 +24,19 @@ export function saveSession(value) {
   } catch { /* Keep the current page usable when browser storage is unavailable. */ }
 }
 
+export function currentWorkspaceModel() {
+  return globalThis.isSecureContext ? currentSession()?.workspaceModel ?? null : null
+}
+
+export function saveWorkspaceModel(config) {
+  const active = currentSession()
+  if (!active || (config && !globalThis.isSecureContext)) return false
+  if (config) active.workspaceModel = config
+  else delete active.workspaceModel
+  saveSession(active)
+  return true
+}
+
 export function sessionFromCredentials(credentials) {
   if (typeof credentials?.access_token !== 'string' || !credentials.access_token ||
       credentials.token_type !== 'Bearer' || !Number.isFinite(credentials.expires_in) || credentials.expires_in <= 0) {

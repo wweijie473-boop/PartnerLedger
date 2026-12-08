@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { currentWorkspaceModel } from '../auth-session.js'
 import { UiBadge, UiButton, UiIcon } from '../ui/index.js'
 import { copyText } from '../ui/clipboard.js'
 import AiApprovalDialog from './AiApprovalDialog.vue'
@@ -39,6 +40,7 @@ const copiedTurn = ref(null)
 const showScrollBottom = ref(false)
 
 const { theme, enterSends, setTheme, setEnterSends } = useAiWorkspacePreferences()
+const modelLabel = ref(currentWorkspaceModel()?.model ?? '')
 
 const {
   input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects,
@@ -362,8 +364,9 @@ function onEnter(event) {
           </button>
           <AiWorkspaceActions
             ref="workspaceActions" :theme="theme" :enter-sends="enterSends" :session="activeSession"
-            :has-turns="turns.length > 0" :busy="sessionBusy"
+            :has-turns="turns.length > 0" :busy="sessionBusy" :request="request" :model-label="modelLabel"
             @update:theme="setTheme" @update:enter-sends="setEnterSends" @rename="renameSession" @delete="deleteSession"
+            @model-change="modelLabel = $event"
           />
         </div>
       </header>
@@ -861,7 +864,7 @@ function onEnter(event) {
                 </div>
 
                 <div class="ai-composer-right">
-                  <span class="ai-model-label">渠智链多模池 · 自动轮换</span>
+                  <span class="ai-model-label" :title="modelLabel || undefined">{{ modelLabel ? `自定义 API · ${modelLabel}` : '平台双层保障 · 自动切换' }}</span>
                   <button
                     type="button"
                     class="ai-mic-btn"

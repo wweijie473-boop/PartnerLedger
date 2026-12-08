@@ -1,4 +1,5 @@
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { currentWorkspaceModel } from '../auth-session.js'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
 import { createHttpVisitRepository } from './httpVisits.js'
 import { createWorkflowJournal } from './aiWorkflowJournal.js'
@@ -412,6 +413,7 @@ export function useAiConversation(props, log) {
     if (value === undefined) input.value = ''
     say(text, { role: 'user' })
     working.value = '正在理解你的问题与所需技能'
+    const provider = currentWorkspaceModel()
     let streamingTurn = null
     try {
       const streamFn = props.stream || streamWorkspaceChat
@@ -426,6 +428,7 @@ export function useAiConversation(props, log) {
       try {
         streamRes = await streamFn({
           messages: buildConversationHistory(),
+          provider,
           signal: runCtrl.signal,
           onStatus(label) {
             if (!disposed.value && label) working.value = label
@@ -478,7 +481,7 @@ export function useAiConversation(props, log) {
           turns.value = turns.value.filter(item => item !== streamingTurn)
           streamingTurn = null
         }
-        await openSkillByRoute(routedSkill, text)
+        await openSkillByRoute(routedSkill, text, { provider })
         return
       }
 
@@ -514,7 +517,7 @@ export function useAiConversation(props, log) {
     }
   }
 
-  async function openSkillByRoute(route, text, { manual = false } = {}) {
+  async function openSkillByRoute(route, text, { manual = false, provider = null } = {}) {
     working.value = '正在读取业务数据'
     if (route.intent === 'query_customers') {
       const summary = await readCustomersSummary(ctx)
@@ -590,7 +593,7 @@ export function useAiConversation(props, log) {
         return
       }
       working.value = '正在提取需求与预匹配产品'
-      const spec = await prepareInquirySkill(ctx, { intent: route.intent, source: source || text, project, manual })
+      const spec = await prepareInquirySkill(ctx, { intent: route.intent, source: source || text, project, manual, provider })
       const label = workspaceSkills[route.intent]
       requestApproval(spec, `已为你打包「${label}」方案，请在弹窗核对信息。点击同意后我将自动完成后续全部步骤。`)
       return

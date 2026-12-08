@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref, useId } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiButton, UiField, UiIcon } from '../ui/index.js'
+import AiModelSettings from './AiModelSettings.vue'
 
 const props = defineProps({
   theme: { type: String, required: true },
@@ -9,8 +10,10 @@ const props = defineProps({
   session: Object,
   hasTurns: Boolean,
   busy: Boolean,
+  request: { type: Function, required: true },
+  modelLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['update:theme', 'update:enter-sends', 'rename', 'delete'])
+const emit = defineEmits(['update:theme', 'update:enter-sends', 'rename', 'delete', 'model-change'])
 
 const toolbar = ref(null)
 const settingsButton = ref(null)
@@ -23,6 +26,7 @@ const dialog = ref('')
 const target = ref(null)
 const title = ref('')
 const nameField = ref(null)
+const modelSettingsOpen = ref(false)
 
 function togglePanel(name) {
   panel.value = panel.value === name ? '' : name
@@ -61,6 +65,11 @@ function openDialog(mode, session) {
 
 function confirmDelete(session) {
   openDialog('delete', session)
+}
+
+function openModelSettings() {
+  panel.value = ''
+  modelSettingsOpen.value = true
 }
 
 defineExpose({ confirmDelete })
@@ -126,6 +135,11 @@ function deleteConversation() {
           </div>
         </div>
         <p>{{ enterSends ? 'Shift + Enter 换行' : 'Ctrl / ⌘ + Enter 发送' }}</p>
+        <button type="button" class="ai-model-settings-link" :disabled="busy" @click="openModelSettings">
+          <span>模型 API</span>
+          <span>{{ modelLabel ? '自定义 API' : '平台双层保障' }}</span>
+          <UiIcon name="chevron-right" :size="13" />
+        </button>
       </div>
     </div>
 
@@ -146,5 +160,7 @@ function deleteConversation() {
         <UiButton v-else compact variant="danger" :disabled="busy" @click="deleteConversation">删除</UiButton>
       </template>
     </ElDialog>
+    <AiModelSettings :open="modelSettingsOpen" :request="request" :busy="busy"
+      @close="modelSettingsOpen = false" @change="emit('model-change', $event)" />
   </div>
 </template>

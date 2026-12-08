@@ -381,7 +381,7 @@ func (d *DeepSeek) streamSingleRound(
 		payload.Tools = tools
 		payload.ToolChoice = "auto"
 	}
-	if disableThinking {
+	if disableThinking && !d.omitThinking {
 		payload.Thinking = map[string]string{"type": "disabled"}
 	}
 	body, err := json.Marshal(payload)
@@ -416,7 +416,7 @@ func (d *DeepSeek) streamSingleRound(
 			return nil, false, outcomeQuotaOrModelMissing, ErrUnavailable
 		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 			return nil, false, outcomeTransientUnavailable, ErrUnavailable
-		case resp.StatusCode == http.StatusBadRequest && disableThinking && bytes.Contains(lowerErr, []byte("thinking")):
+		case resp.StatusCode == http.StatusBadRequest && payload.Thinking != nil && bytes.Contains(lowerErr, []byte("thinking")):
 			return d.streamSingleRound(ctx, model, messages, tools, allowTools, false, onDelta)
 		default:
 			return nil, false, outcomeInvalidOutput, ErrResponse

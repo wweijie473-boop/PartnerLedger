@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElDialog } from 'element-plus'
+import { currentWorkspaceModel } from '../auth-session.js'
 import { UiBadge, UiButton, UiField, UiIcon } from '../ui/index.js'
 import { copyText } from '../ui/clipboard.js'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
@@ -51,6 +52,7 @@ let streamAbort = null
 let userStopped = false
 
 const { theme, enterSends, setTheme, setEnterSends } = useAiWorkspacePreferences()
+const modelLabel = ref(currentWorkspaceModel()?.model ?? '')
 
 const sessionStore = createAiSessionStore(`${props.role}:${props.organizationId}:${props.userId}`)
 const initialStore = sessionStore.loadInitial('')
@@ -711,6 +713,7 @@ async function dispatch(value) {
     try {
       await streamWorkspaceChat({
         messages: history,
+        provider: currentWorkspaceModel(),
         signal: runCtrl.signal,
         onStatus(label) {
           if (!disposed.value && label) working.value = label
@@ -894,8 +897,9 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
           </button>
           <AiWorkspaceActions
             ref="workspaceActions" :theme="theme" :enter-sends="enterSends" :session="activeSession"
-            :has-turns="turns.length > 0" :busy="sessionBusy"
+            :has-turns="turns.length > 0" :busy="sessionBusy" :request="request" :model-label="modelLabel"
             @update:theme="setTheme" @update:enter-sends="setEnterSends" @rename="renameSession" @delete="deleteSession"
+            @model-change="modelLabel = $event"
           />
         </div>
       </header>
@@ -1202,7 +1206,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
                 </div>
 
                 <div class="ai-composer-right">
-                  <span class="ai-model-label">渠智链多模池 · 自动轮换</span>
+                  <span class="ai-model-label" :title="modelLabel || undefined">{{ modelLabel ? `自定义 API · ${modelLabel}` : '平台双层保障 · 自动切换' }}</span>
                   <button
                     type="button"
                     class="ai-mic-btn"

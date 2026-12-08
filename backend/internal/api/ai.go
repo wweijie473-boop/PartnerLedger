@@ -20,28 +20,36 @@ import (
 const maxRawAudioBytes = 3 << 20
 
 func (s server) parseRequirement(c *gin.Context) {
-	text, ok := readAIWorkspaceText(c)
+	input, ok := readAIWorkspaceText(c)
 	if !ok {
 		return
 	}
-	requirement, err := s.parser.ParseRequirement(c.Request.Context(), text)
-	aiWorkspaceResult(c, requirement, err)
+	parser, ok := s.workspaceModel(c, input.Provider)
+	if !ok {
+		return
+	}
+	requirement, err := parser.ParseRequirement(c.Request.Context(), input.Text)
+	workspaceModelResult(c, input.Provider, requirement, err)
 }
 
 func (s server) routeWorkspace(c *gin.Context) {
-	text, ok := readAIWorkspaceText(c)
+	input, ok := readAIWorkspaceText(c)
 	if !ok {
 		return
 	}
-	router, ok := s.parser.(interface {
+	parser, ok := s.workspaceModel(c, input.Provider)
+	if !ok {
+		return
+	}
+	router, ok := parser.(interface {
 		RouteWorkspace(context.Context, string) (ai.WorkspaceRoute, error)
 	})
 	if !ok {
 		aiWorkspaceResult(c, nil, ai.ErrUnavailable)
 		return
 	}
-	route, err := router.RouteWorkspace(c.Request.Context(), text)
-	aiWorkspaceResult(c, route, err)
+	route, err := router.RouteWorkspace(c.Request.Context(), input.Text)
+	workspaceModelResult(c, input.Provider, route, err)
 }
 
 func (s server) chatWorkspace(c *gin.Context) {
@@ -51,7 +59,8 @@ func (s server) chatWorkspace(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Messages []ai.ChatMessage `json:"messages"`
+		Messages []ai.ChatMessage         `json:"messages"`
+		Provider *ai.WorkspaceModelConfig `json:"provider,omitempty"`
 	}
 	if !decodeWithLimit(c, &input, 64<<10) {
 		return
@@ -74,7 +83,11 @@ func (s server) chatWorkspace(c *gin.Context) {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}
-	chatter, ok := s.parser.(interface {
+	parser, ok := s.workspaceModel(c, input.Provider)
+	if !ok {
+		return
+	}
+	chatter, ok := parser.(interface {
 		ChatWorkspace(context.Context, string, []ai.ChatMessage) (ai.ChatResponse, error)
 	})
 	if !ok {
@@ -83,7 +96,7 @@ func (s server) chatWorkspace(c *gin.Context) {
 	}
 	snapshot := s.buildDealerSnapshot(c.Request.Context(), actor)
 	result, err := chatter.ChatWorkspace(c.Request.Context(), snapshot, input.Messages)
-	aiWorkspaceResult(c, result, err)
+	workspaceModelResult(c, input.Provider, result, err)
 }
 
 func (s server) streamWorkspace(c *gin.Context) {
@@ -94,7 +107,8 @@ func (s server) streamWorkspace(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Messages []ai.ChatMessage `json:"messages"`
+		Messages []ai.ChatMessage         `json:"messages"`
+		Provider *ai.WorkspaceModelConfig `json:"provider,omitempty"`
 	}
 	if !decodeWithLimit(c, &input, 64<<10) {
 		return
@@ -117,7 +131,11 @@ func (s server) streamWorkspace(c *gin.Context) {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}
-	streamer, ok := s.parser.(interface {
+	parser, ok := s.workspaceModel(c, input.Provider)
+	if !ok {
+		return
+	}
+	streamer, ok := parser.(interface {
 		StreamWorkspace(context.Context, string, []ai.ChatMessage, ai.ToolExecutor, ai.StreamCallbacks) error
 		StreamWorkspaceWithConfig(context.Context, ai.AgentStreamConfig, []ai.ChatMessage, ai.ToolExecutor, ai.StreamCallbacks) error
 	})
@@ -167,17 +185,23 @@ func (s server) streamWorkspace(c *gin.Context) {
 		},
 	}
 
+	ctx := c.Request.Context()
+	if input.Provider != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 85*time.Second)
+		defer cancel()
+	}
 	var err error
 	switch kind {
 	case data.Reseller:
-		err = streamer.StreamWorkspace(c.Request.Context(), actorHeader, input.Messages,
+		err = streamer.StreamWorkspace(ctx, actorHeader, input.Messages,
 			func(toolCtx context.Context, name string, args json.RawMessage) (string, string, string, error) {
 				return s.executeDealerReadTool(toolCtx, actor, name, args)
 			},
 			cb,
 		)
 	case data.Manufacturer:
-		err = streamer.StreamWorkspaceWithConfig(c.Request.Context(), ai.AgentStreamConfig{
+		err = streamer.StreamWorkspaceWithConfig(ctx, ai.AgentStreamConfig{
 			SystemPrompt: ai.VendorSystemPrompt(),
 			ActorHeader:  actorHeader,
 			Tools:        ai.VendorWorkspaceTools(),
@@ -190,7 +214,7 @@ func (s server) streamWorkspace(c *gin.Context) {
 			cb,
 		)
 	case data.Customer:
-		err = streamer.StreamWorkspaceWithConfig(c.Request.Context(), ai.AgentStreamConfig{
+		err = streamer.StreamWorkspaceWithConfig(ctx, ai.AgentStreamConfig{
 			SystemPrompt: ai.CustomerSystemPrompt(),
 			ActorHeader:  actorHeader,
 			Tools:        ai.CustomerWorkspaceTools(),
@@ -207,6 +231,9 @@ func (s server) streamWorkspace(c *gin.Context) {
 		code := "model_response_error"
 		if errors.Is(err, ai.ErrUnavailable) {
 			code = "model_unavailable"
+		}
+		if input.Provider != nil {
+			code = "custom_ai_" + strings.TrimPrefix(code, "model_")
 		}
 		writeEvent("error", gin.H{"code": code})
 	}
@@ -339,23 +366,26 @@ func (s server) transcribeAudio(c *gin.Context) {
 	aiWorkspaceResult(c, gin.H{"text": text}, err)
 }
 
-func readAIWorkspaceText(c *gin.Context) (string, bool) {
+type workspaceTextInput struct {
+	Text     string                   `json:"text"`
+	Provider *ai.WorkspaceModelConfig `json:"provider,omitempty"`
+}
+
+func readAIWorkspaceText(c *gin.Context) (workspaceTextInput, bool) {
+	var input workspaceTextInput
 	if principal(c).Organization.Kind != data.Reseller {
 		respond(c, http.StatusForbidden, "forbidden", nil)
-		return "", false
-	}
-	var input struct {
-		Text string `json:"text"`
+		return input, false
 	}
 	if !decode(c, &input) {
-		return "", false
+		return input, false
 	}
-	text := strings.TrimSpace(input.Text)
-	if text == "" || utf8.RuneCountInString(text) > 2000 {
+	input.Text = strings.TrimSpace(input.Text)
+	if input.Text == "" || utf8.RuneCountInString(input.Text) > 2000 {
 		respond(c, http.StatusBadRequest, "invalid_requirement", nil)
-		return "", false
+		return input, false
 	}
-	return text, true
+	return input, true
 }
 
 func aiWorkspaceResult(c *gin.Context, result any, err error) {

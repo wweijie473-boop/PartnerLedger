@@ -3,6 +3,7 @@ import { currentSession, saveSession } from '../auth-session.js'
 
 export async function streamWorkspaceChat({
   messages,
+  provider,
   signal,
   onStatus,
   onRoute,
@@ -27,7 +28,7 @@ export async function streamWorkspaceChat({
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
       },
-      body: JSON.stringify({ messages }),
+      body: JSON.stringify(provider ? { messages, provider } : { messages }),
       signal: requestSignal,
       cache: 'no-store',
       redirect: 'error',
@@ -39,6 +40,7 @@ export async function streamWorkspaceChat({
   }
 
   if (response.status === 404) {
+    if (provider) throw new ApiError(503, 'custom_ai_unavailable')
     return { unsupported: true }
   }
   if (!response.ok) {
@@ -48,6 +50,7 @@ export async function streamWorkspaceChat({
     throw new ApiError(response.status, envelope?.message, fallback)
   }
   if (!response.body) {
+    if (provider) throw new ApiError(502, 'custom_ai_response_error')
     return { unsupported: true }
   }
 
@@ -90,7 +93,7 @@ export async function streamWorkspaceChat({
       })
     } else if (eventName === 'error') {
       const code = payload?.code || 'model_response_error'
-      const status = code === 'model_unavailable' ? 503 : 502
+      const status = code === 'model_unavailable' || code === 'custom_ai_unavailable' ? 503 : 502
       throw new ApiError(status, code)
     }
   }
