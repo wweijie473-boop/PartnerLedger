@@ -10,8 +10,11 @@ const props = defineProps({
   disabled: Boolean,
 })
 const emit = defineEmits(['update:modelValue', 'preview', 'busy'])
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
+const input = ref(null)
 const preview = ref('')
 const busy = ref(false)
+const dragging = ref(false)
 const error = ref('')
 let objectURL = ''
 let upload
@@ -43,11 +46,47 @@ watch(() => props.modelValue, async (value, _, cleanup) => {
   }
 }, { immediate: true })
 
-async function choose(event) {
-  const file = event.target.files[0]
-  event.target.value = ''
-  if (!file || busy.value) return
+function uploadUnavailable() {
+  return props.disabled || busy.value || input.value?.matches(':disabled')
+}
+
+function choose(event) {
+  const field = event.currentTarget
+  const file = field.files[0]
+  field.value = ''
+  if (file) uploadImage(file)
+}
+
+function dragOver(event) {
+  const transfer = event.dataTransfer
+  if (!transfer) return
+  dragging.value = !uploadUnavailable() && Array.from(transfer.types).includes('Files')
+  transfer.dropEffect = dragging.value ? 'copy' : 'none'
+}
+
+function dragLeave(event) {
+  if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) dragging.value = false
+}
+
+function drop(event) {
+  dragging.value = false
+  const files = event.dataTransfer?.files
+  if (uploadUnavailable() || !files?.length) return
+  if (files.length > 1) {
+    error.value = '每次请拖入一张图片。'
+    return
+  }
+  uploadImage(files[0])
+}
+
+async function uploadImage(file) {
+  if (uploadUnavailable()) return
   error.value = ''
+  const supported = file.type ? imageTypes.includes(file.type) : /\.(jpe?g|png|webp)$/i.test(file.name)
+  if (!supported) {
+    error.value = '请选择 JPG、PNG 或 WebP 图片。'
+    return
+  }
   if (file.size > 5 * 1024 * 1024) {
     error.value = '单张图片最多 5 MB。'
     return
@@ -77,8 +116,12 @@ onUnmounted(() => {
 
 <template>
   <div class="manufacturer-image">
-    <UiField :label="label" v-slot="{ control }">
-      <input v-bind="control" type="file" accept="image/jpeg,image/png,image/webp" :disabled="disabled || busy" @change="choose">
+    <UiField :label="label" hint="支持 JPG、PNG、WebP，单张最多 5 MB。" v-slot="{ control }">
+      <label class="image-dropzone" :class="{ 'is-dragging': dragging }" :for="control.id"
+        @dragover.prevent="dragOver" @dragleave="dragLeave" @drop.prevent="drop">
+        <input ref="input" v-bind="control" :aria-label="label" type="file" :accept="imageTypes.join(',')" :disabled="disabled || busy" @change="choose">
+        <span>{{ dragging ? '松开鼠标上传图片' : '拖放图片到这里，或点击选择' }}</span>
+      </label>
     </UiField>
     <div v-if="preview" class="image-preview">
       <img :src="preview" :alt="label" referrerpolicy="no-referrer">
@@ -91,6 +134,11 @@ onUnmounted(() => {
 
 <style scoped>
 .manufacturer-image { display:grid; gap:6px; min-width:0; }
+.image-dropzone { position:relative; display:grid; place-items:center; min-height:56px; padding:10px 12px; text-align:center; border:1px dashed var(--ui-border-strong); border-radius:var(--ui-radius-sm); background:var(--ui-surface); cursor:pointer; }
+.image-dropzone input { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+.image-dropzone:not(:has(input:disabled)):hover, .image-dropzone.is-dragging { border-color:var(--ui-accent); background:var(--ui-accent-bg); color:var(--ui-link); }
+.image-dropzone:focus-within { outline:2px solid var(--ui-focus); outline-offset:2px; }
+.image-dropzone:has(input:disabled) { background:var(--ui-surface-muted); color:var(--ui-ink-muted); cursor:not-allowed; }
 .image-preview { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .image-preview img { width:88px; height:59px; object-fit:contain; background:var(--ui-surface-muted); border:1px solid var(--ui-border); }
 .manufacturer-image p { margin:0; }
