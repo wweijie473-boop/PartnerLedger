@@ -1,4 +1,5 @@
 <script setup>
+import { referenceDisplayName } from '../displayNames.js'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { UiButton, UiCard, UiMetricCard, UiState } from '../ui/index.js'
 import CarbonNotice from '../ui/CarbonNotice.vue'
@@ -110,7 +111,7 @@ onUnmounted(() => {
           <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">申请类型</th><th scope="col" role="columnheader">订单或凭证</th><th scope="col" role="columnheader">提交 / 办理时间</th><th scope="col" role="columnheader">状态</th><th scope="col" role="columnheader">详情</th></tr></thead>
           <tbody role="rowgroup"><tr v-for="item in applications" :key="item.id" role="row">
             <td role="cell">{{ item.type }}<small v-if="item.partner" class="operations-meta">{{ item.partner }}</small></td>
-            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">订单或凭证</span>{{ item.reference }}</td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">订单或凭证</span>{{ referenceDisplayName(item.reference) }}</td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">提交 / 办理时间</span><time :datetime="item.handled_at || item.created_at">{{ operationsTime(item.handled_at || item.created_at) }}</time></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span>{{ item.state }}</td>
             <td class="workspace-record-action" role="cell"><UiButton variant="text" compact @click="emit('navigate', item.target, { application: item.id })">查看明细</UiButton></td>

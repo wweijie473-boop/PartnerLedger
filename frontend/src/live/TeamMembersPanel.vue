@@ -1,4 +1,5 @@
 <script setup>
+import { accountDisplayName } from '../displayNames.js'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { UiBadge, UiButton, UiField, UiIcon } from '../ui/index.js'
 import { effectiveMemberRole, memberRoleLabels } from '../workspaceNavigation.js'
@@ -75,7 +76,7 @@ async function changeMemberRole(member, nextRole) {
       body: { member_role: nextRole },
     })
     members.value = members.value.map(item => String(item.id) === String(member.id) ? updated : item)
-    actionNotice.value = `已将「${member.username}」的岗位权限切换为「${memberRoleLabels[nextRole] || nextRole}」。`
+    actionNotice.value = `已将「${accountDisplayName(member)}」的岗位权限切换为「${memberRoleLabels[nextRole] || nextRole}」。`
   } catch (cause) {
     actionError.value = cause.message || '切换角色失败，请确认组织至少保留一名负责人。'
   } finally {
@@ -107,7 +108,7 @@ async function createMember() {
       },
     })
     members.value = [...members.value, created]
-    actionNotice.value = `已成功创建团队账号「${created.username}」（${memberRoleLabels[created.member_role] || created.member_role}）。`
+    actionNotice.value = `已成功创建团队账号「${accountDisplayName(created)}」（${memberRoleLabels[created.member_role] || created.member_role}）。`
     form.username = ''
     form.password = ''
     showAddForm.value = false
@@ -172,7 +173,7 @@ onMounted(loadMembers)
       <li v-for="member in members" :key="member.id" class="team-member-row">
         <div class="team-member-meta">
           <div class="team-member-name">
-            <strong>{{ member.username }}</strong>
+            <strong>{{ accountDisplayName(member) }}</strong>
             <span v-if="String(member.id) === String(currentUser.id)" class="team-self-tag">本人</span>
           </div>
           <small class="muted">成员编号 #{{ member.id }}</small>
@@ -186,7 +187,7 @@ onMounted(loadMembers)
             v-if="isOwner && String(member.id) !== String(currentUser.id)"
             :value="effectiveMemberRole(member.member_role)"
             :disabled="savingId === String(member.id)"
-            :aria-label="`调整 ${member.username} 的岗位角色`"
+            :aria-label="`调整 ${accountDisplayName(member)} 的岗位角色`"
             class="team-role-select"
             @change="changeMemberRole(member, $event.target.value)"
           >

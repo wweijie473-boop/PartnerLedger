@@ -1,5 +1,6 @@
 <script setup>
 import { computed, markRaw, onMounted, ref, shallowRef } from 'vue'
+import { accountDisplayName } from '../displayNames.js'
 import { requestApi } from '../api.js'
 import { vPageFade } from '../ui/pageFade.js'
 import { accountPath, currentSession, saveSession, sessionFromCredentials } from '../auth-session.js'
@@ -191,7 +192,7 @@ onMounted(async () => {
     <header class="studio-top"><div class="studio-top-inner">
       <a href="/" class="studio-brand">渠智链</a><span class="studio-crumb">表格工作台</span>
       <template v-if="user">
-        <a class="studio-identity" :href="accountPath">{{ user.organization.name }} · {{ user.username }}</a>
+        <a class="studio-identity" :href="accountPath">{{ user.organization.name }} · {{ accountDisplayName(user) }}</a>
         <button type="button" @click="logout">退出</button>
       </template>
     </div></header>

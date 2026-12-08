@@ -1,4 +1,5 @@
 <script setup>
+import { referenceDisplayName } from '../displayNames.js'
 import { copyText } from '../ui/clipboard.js'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { requestApi } from '../api.js'
@@ -434,8 +435,8 @@ function advance(row, action, refValue) {
             <CarbonStatusTag :tone="tones[row.status]">{{ labels[row.status] }}</CarbonStatusTag>
             <small v-if="row.commission?.reminder_count">催结算 {{ row.commission.reminder_count }} 次 · 最近 {{ new Date(row.commission.reminded_at).toLocaleString() }}</small>
             <small v-if="row.commission?.settled_at">结算 {{ new Date(row.commission.settled_at).toLocaleString() }}</small>
-            <small v-if="vendor && row.receipt_ref">收款凭证 {{ row.receipt_ref }}</small>
-            <small v-if="row.payout_ref">转账凭证 {{ row.payout_ref }}</small>
+            <small v-if="vendor && row.receipt_ref">收款凭证 {{ referenceDisplayName(row.receipt_ref) }}</small>
+            <small v-if="row.payout_ref">转账凭证 {{ referenceDisplayName(row.payout_ref) }}</small>
             <div v-if="dealer && row.source === 'assisted' && row.status === 'confirmation'" class="retail-actions">
               <a :href="customerOrderLink(row.id)" target="_blank" rel="noopener">打开客户确认链接</a>
               <UiButton v-if="clipboardAvailable" compact variant="text" :disabled="busy" @click="copyCustomerLink(row.id)">复制链接</UiButton>

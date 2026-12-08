@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { UiIcon } from './ui'
+import { accountDisplayName } from './displayNames.js'
 import WorkspaceAccount from './WorkspaceAccount.vue'
 import { requestApi } from './api.js'
 import { accountPath, currentSession } from './auth-session.js'
@@ -200,7 +201,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       </nav>
       <div class="pl-account-slot">
         <slot name="account">
-          <WorkspaceAccount v-if="account" :label="account.username" :organization="account.organization.name" :logo="accountLogo" :href="accountPath" />
+          <WorkspaceAccount v-if="account" :label="accountDisplayName(account)" :organization="account.organization.name" :logo="accountLogo" :href="accountPath" />
           <a v-else-if="signedIn" class="pl-nav-button pl-nav-cta" :href="accountPath">我的账号</a>
           <a v-else class="pl-nav-button pl-nav-cta" href="/login">登录</a>
         </slot>

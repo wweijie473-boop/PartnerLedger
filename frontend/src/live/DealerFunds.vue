@@ -1,4 +1,5 @@
 <script setup>
+import { referenceDisplayName } from '../displayNames.js'
 import CarbonSearch from '../ui/CarbonSearch.vue'
 import CarbonStatusTag from '../ui/CarbonStatusTag.vue'
 import { computed, ref } from 'vue'
@@ -184,7 +185,7 @@ async function send() {
             <td role="cell">{{ row.label }}<small v-if="row.order_id" class="operations-meta">订单 {{ row.order_id }}{{ row.detail ? ' · ' + row.detail : '' }}</small><small v-if="row.partner" class="operations-meta">{{ row.partner }}</small></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">金额</span>{{ money(row.amount_cents) }}</td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">日期</span><time :datetime="row.handled_at || row.created_at">{{ operationsTime(row.handled_at || row.created_at) }}</time></td>
-            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">凭证</span>{{ row.reference || '—' }}<small v-if="row.result_reference" class="operations-meta">{{ row.result_reference }}</small></td>
+            <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">凭证</span>{{ referenceDisplayName(row.reference) || '—' }}<small v-if="row.result_reference" class="operations-meta">{{ referenceDisplayName(row.result_reference) }}</small></td>
             <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">状态</span><CarbonStatusTag :tone="row.handled_at ? 'success' : (row.vendorAction || row.dealerAction ? 'warning' : 'info')">{{ row.statusLabel }}</CarbonStatusTag></td>
             <td role="cell" class="workspace-record-action"><UiButton v-if="vendor ? row.vendorAction : row.dealerAction" compact :disabled="busy" @click="openRowForm(row)">{{ vendor ? row.vendorAction : row.dealerAction }}</UiButton></td>
           </tr></tbody>

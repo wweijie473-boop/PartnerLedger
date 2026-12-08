@@ -1,5 +1,6 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { accountDisplayName } from './displayNames.js'
 import { requestApi } from './api.js'
 import { currentSession, saveSession, sessionFromCredentials } from './auth-session.js'
 import CarbonPageHeader from './ui/CarbonPageHeader.vue'
@@ -492,7 +493,7 @@ function openOpportunity(id = '', projectId = '') {
 
   <WorkspaceShell v-else :role="entry" :nav="navigation" :view="view" :organization="organization.name"
     :class="{ 'carbon-ui': currentPage?.group !== 'ai' }"
-    :account-label="user.username" environment="正式工作台" :badges="badgeState.pages" @navigate="navigate" @account="navigate('account')">
+    :account-label="accountDisplayName(user)" environment="正式工作台" :badges="badgeState.pages" @navigate="navigate" @account="navigate('account')">
     <div v-if="liveToast" class="live-sse-toast" role="status" aria-live="polite">
       <span class="live-sse-dot" aria-hidden="true" />
       <div class="live-sse-body">
@@ -542,7 +543,7 @@ function openOpportunity(id = '', projectId = '') {
           <UiButton icon="sign-out" variant="text" :loading="signingOut" @click="signOut">退出登录</UiButton>
         </header>
         <dl class="live-account-facts">
-          <div><dt>用户名</dt><dd>{{ user.username }}</dd></div>
+          <div><dt>{{ accountDisplayName(user) === user.username ? '用户名' : '账号编号' }}</dt><dd>{{ accountDisplayName(user) }}</dd></div>
           <div><dt>账号类型</dt><dd>{{ kindLabel }}</dd></div>
           <div><dt>岗位权限</dt><dd><UiBadge :tone="memberRole === 'OWNER' ? 'success' : memberRole === 'CONSULTANT' ? 'info' : 'warning'">{{ memberRoleText }}</UiBadge></dd></div>
           <div><dt>所属组织</dt><dd>{{ organization.name }}</dd></div>
