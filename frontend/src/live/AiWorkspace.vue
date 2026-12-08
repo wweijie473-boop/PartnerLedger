@@ -1,11 +1,13 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { UiBadge, UiButton, UiIcon } from '../ui/index.js'
+import { copyText } from '../ui/clipboard.js'
 import AiApprovalDialog from './AiApprovalDialog.vue'
 import AiBrandMark from './AiBrandMark.vue'
 import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
 import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
+import { useAiComposerDrafts } from './useAiComposerDrafts.js'
 import { skillShortcuts, useAiConversation, workspaceSkills } from './useAiConversation.js'
 import { useVoiceInput } from './useVoiceInput.js'
 
@@ -30,7 +32,7 @@ const mobileSidebarOpen = ref(false)
 const searchOpen = ref(false)
 const sessionQuery = ref('')
 const copiedUrl = ref('')
-const copiedTurnId = ref(0)
+const copiedTurn = ref(null)
 const showScrollBottom = ref(false)
 
 const { theme, toggleTheme } = useAiTheme()
@@ -44,7 +46,7 @@ const {
 } = useAiConversation(props, log)
 
 const {
-  recording, transcribing, autoSending, waveformBars, voiceError,
+  starting, recording, transcribing, autoSending, waveformBars, voiceError,
   startVoice, finishVoice, sendVoice, cancelVoice,
 } = useVoiceInput({
   request: props.request,
@@ -62,12 +64,15 @@ const {
   onReady: () => nextTick(() => composerInput.value?.focus()),
 })
 
+useAiComposerDrafts({ sessions, activeSessionId, input, attachment, clearAttachment })
+
 const localBadges = ref({ total: 0, pages: {}, items: [] })
 const effectiveBadges = computed(() => props.badges ?? localBadges.value)
 const morningBriefing = computed(() => buildMorningBriefing('dealer', effectiveBadges.value, projects.value))
 
 function submitComposer() {
-  if (extracting.value) return
+  if (extracting.value || working.value || loadingProjects.value || pendingWrite.value) return
+  if (approval.value) { reopenApproval(); return }
   if (attachment.value) {
     const combined = consumePrompt(input.value)
     input.value = ''
@@ -85,6 +90,7 @@ const fitLabels = {
 const checkLabels = { met: '符合', unknown: '待核实', missing: '不符' }
 
 const busy = computed(() => Boolean(working.value || approval.value || pendingWrite.value))
+const sessionBusy = computed(() => busy.value || loadingProjects.value || extracting.value || starting.value || recording.value || transcribing.value)
 const orgLabel = computed(() => props.organizationName || '当前代理商组织')
 const activeSession = computed(() => sessions.value.find(item => item.id === activeSessionId.value) ?? sessions.value[0])
 
@@ -133,7 +139,7 @@ function selectSession(id) {
 }
 
 function handleNewSession() {
-  startNewSession()
+  startNewSession(Boolean(attachment.value))
   mobileSidebarOpen.value = false
   nextTick(() => composerInput.value?.focus())
 }
@@ -157,21 +163,15 @@ function triggerSkill(skill) {
 }
 
 async function copyConfirmLink(url) {
-  if (!url || !navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(url)
-    copiedUrl.value = url
-    setTimeout(() => { if (copiedUrl.value === url) copiedUrl.value = '' }, 2400)
-  } catch {}
+  if (!await copyText(url)) return
+  copiedUrl.value = url
+  setTimeout(() => { if (copiedUrl.value === url) copiedUrl.value = '' }, 2400)
 }
 
 async function copyTurnText(turn) {
-  if (!turn?.text || !navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(turn.text)
-    copiedTurnId.value = turn.id
-    setTimeout(() => { if (copiedTurnId.value === turn.id) copiedTurnId.value = 0 }, 2000)
-  } catch {}
+  if (!await copyText(turn?.text)) return
+  copiedTurn.value = turn
+  setTimeout(() => { if (copiedTurn.value === turn) copiedTurn.value = null }, 2000)
 }
 
 function onLogScroll() {
@@ -256,7 +256,7 @@ function onEnter(event) {
         <input v-model="sessionQuery" type="search" placeholder="筛选历史会话…" aria-label="筛选历史会话" />
       </div>
 
-      <button type="button" class="ai-new-chat-btn" :disabled="busy" @click="handleNewSession">
+      <button type="button" class="ai-new-chat-btn" :disabled="sessionBusy" @click="handleNewSession">
         <UiIcon name="new-chat" :size="15" />
         <span>新对话</span>
       </button>
@@ -269,14 +269,14 @@ function onEnter(event) {
               <span>{{ group.title }}</span>
             </div>
             <div v-for="sess in group.sessions" :key="sess.id" class="ai-session-row" :class="{ 'is-active': sess.id === activeSessionId }">
-              <button type="button" class="ai-session-btn" :disabled="busy" @click="selectSession(sess.id)">
+              <button type="button" class="ai-session-btn" :disabled="sessionBusy" @click="selectSession(sess.id)">
                 <span>{{ sess.title }}</span>
               </button>
               <button
                 v-if="sessions.length > 1 || sess.turns.length"
                 type="button"
                 class="ai-session-del"
-                :disabled="busy"
+                :disabled="sessionBusy"
                 aria-label="删除此对话"
                 title="删除此对话"
                 @click.stop="deleteSession(sess.id)"
@@ -295,14 +295,14 @@ function onEnter(event) {
             class="ai-session-row"
             :class="{ 'is-active': sess.id === activeSessionId }"
           >
-            <button type="button" class="ai-session-btn" :disabled="busy" @click="selectSession(sess.id)">
+            <button type="button" class="ai-session-btn" :disabled="sessionBusy" @click="selectSession(sess.id)">
               <span>{{ sess.title }}</span>
             </button>
             <button
               v-if="sessions.length > 1 || sess.turns.length"
               type="button"
               class="ai-session-del"
-              :disabled="busy"
+              :disabled="sessionBusy"
               aria-label="删除此对话"
               title="删除此对话"
               @click.stop="deleteSession(sess.id)"
@@ -357,7 +357,7 @@ function onEnter(event) {
             v-if="turns.length"
             type="button"
             class="ai-topbar-icon-btn"
-            :disabled="busy"
+            :disabled="sessionBusy"
             title="清空当前对话"
             aria-label="清空当前对话"
             @click="clearCurrentSession"
@@ -649,11 +649,11 @@ function onEnter(event) {
                     <button
                       type="button"
                       class="ai-copy-btn"
-                      :aria-label="copiedTurnId === turn.id ? '已复制回复' : '复制回复内容'"
+                      :aria-label="copiedTurn === turn ? '已复制回复' : '复制回复内容'"
                       @click="copyTurnText(turn)"
                     >
-                      <UiIcon :name="copiedTurnId === turn.id ? 'check' : 'copy'" :size="12" />
-                      <span>{{ copiedTurnId === turn.id ? '已复制' : '复制' }}</span>
+                      <UiIcon :name="copiedTurn === turn ? 'check' : 'copy'" :size="12" />
+                      <span>{{ copiedTurn === turn ? '已复制' : '复制' }}</span>
                     </button>
                   </div>
                 </div>

@@ -98,6 +98,7 @@ export function appendTranscript(existing, addition) {
 }
 
 export function useVoiceInput({ request, input, onReady, onSend }) {
+  const starting = ref(false)
   const recording = ref(false)
   const transcribing = ref(false)
   const autoSending = ref(false)
@@ -115,6 +116,7 @@ export function useVoiceInput({ request, input, onReady, onSend }) {
   let timer = null
   let waveInterval = null
   let transcribeController = null
+  let disposed = false
 
   function resetWaveform() {
     waveformBars.value = Array(WAVEFORM_BAR_COUNT).fill(0)
@@ -173,6 +175,11 @@ export function useVoiceInput({ request, input, onReady, onSend }) {
     if (audioCtx.state === 'suspended') {
       await audioCtx.resume().catch(() => {})
     }
+    if (disposed) {
+      for (const track of stream.getTracks()) track.stop()
+      await audioCtx.close().catch(() => {})
+      return
+    }
     const source = audioCtx.createMediaStreamSource(stream)
     const analyser = audioCtx.createAnalyser()
     analyser.fftSize = 256
@@ -213,7 +220,7 @@ export function useVoiceInput({ request, input, onReady, onSend }) {
       activeCleanup = null
       try { processor.disconnect(); analyser.disconnect(); source.disconnect(); muteGain.disconnect() } catch {}
       for (const track of stream.getTracks()) track.stop()
-      await audioCtx.close().catch(() => {})
+      void audioCtx.close().catch(() => {})
       if (cancel) {
         resetWaveform()
         return
@@ -266,9 +273,14 @@ export function useVoiceInput({ request, input, onReady, onSend }) {
   }
 
   async function startVoice() {
-    if (recording.value || transcribing.value) return
+    if (starting.value || recording.value || transcribing.value) return
     voiceError.value = ''
-    await startBackendAudioRecording()
+    starting.value = true
+    try {
+      await startBackendAudioRecording()
+    } finally {
+      starting.value = false
+    }
   }
 
   async function finishVoice() {
@@ -307,10 +319,14 @@ export function useVoiceInput({ request, input, onReady, onSend }) {
   }
 
   if (getCurrentInstance()) {
-    onUnmounted(cancelVoice)
+    onUnmounted(() => {
+      disposed = true
+      cancelVoice()
+    })
   }
 
   return {
+    starting,
     recording,
     transcribing,
     autoSending,

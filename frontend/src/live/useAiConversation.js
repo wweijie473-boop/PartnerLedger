@@ -72,26 +72,30 @@ export function useAiConversation(props, log) {
     sessionStore.saveSessions(activeSessionId.value, sessions.value)
   }
 
-  function startNewSession() {
+  function startNewSession(hasAttachment = false) {
     if (working.value || approval.value || pendingWrite.value) return
     const active = currentSessionObj()
-    if (active && active.turns.length === 0) {
-      input.value = ''
-      return
-    }
+    if (active && !turns.value.length && !selectedId.value && !input.value && !hasAttachment) return
+    rememberProject(active)
     const fresh = sessionStore.makeEmptySession('')
     sessions.value = [fresh, ...sessions.value]
     activeSessionId.value = fresh.id
     turns.value = []
     selectedId.value = ''
-    input.value = ''
     sessionStore.saveSessions(fresh.id, sessions.value)
   }
 
+  function rememberProject(session) {
+    if (session && session.selectedProjectId !== selectedId.value) {
+      session.selectedProjectId = selectedId.value
+    }
+  }
+
   function switchSession(id) {
-    if (working.value || approval.value || pendingWrite.value) return
+    if (id === activeSessionId.value || working.value || approval.value || pendingWrite.value) return
     const target = sessions.value.find(item => item.id === id)
     if (!target) return
+    rememberProject(currentSessionObj())
     activeSessionId.value = target.id
     turns.value = (target.turns ?? []).map(item => reactive({ ...item }))
     turnId = turns.value.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0)
@@ -276,15 +280,17 @@ export function useAiConversation(props, log) {
     await loadProjects()
     if (disposed.value || !selectedProject.value || !canInquire(selectedProject.value) || pendingWrite.value) return
     const id = selectedId.value
+    const sessionId = activeSessionId.value
+    const isCurrent = () => !disposed.value && activeSessionId.value === sessionId && selectedId.value === id && !turns.value.length
     try {
       const draft = await readDraft(id)
-      if (!draft || draft.projectRevision !== selectedProject.value?.revision || selectedId.value !== id || turns.value.length) return
+      if (!isCurrent() || !draft || draft.projectRevision !== selectedProject.value?.revision) return
       const product = await ctx.getProduct(draft.productId)
-      if (selectedId.value === id && !turns.value.length) {
+      if (isCurrent()) {
         say('这个项目已有询价草稿。你可以查看内容，也可以让我直接发起发送审批。', { draft, product })
       }
     } catch (cause) {
-      if (cause.name !== 'AbortError' && !turns.value.length) {
+      if (cause.name !== 'AbortError' && isCurrent()) {
         say('暂时无法读取该项目的已保存草稿。你可以继续对话或稍后重试。')
       }
     }
@@ -398,12 +404,12 @@ export function useAiConversation(props, log) {
     }
   }
 
-  async function dispatch(value = input.value) {
-    const text = value.trim()
+  async function dispatch(value) {
+    const text = (value ?? input.value).trim()
     if (!text || working.value || loadingProjects.value || pendingWrite.value) return
     if (approval.value) { reopenApproval(); return }
     if ([...text].length > 2000) { say('单条消息限 2000 字，请缩短后发送。'); return }
-    input.value = ''
+    if (value === undefined) input.value = ''
     say(text, { role: 'user' })
     working.value = '正在理解你的问题与所需技能'
     let streamingTurn = null

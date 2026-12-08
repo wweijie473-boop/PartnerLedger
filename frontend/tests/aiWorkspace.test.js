@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { effectScope } from 'vue'
+import { effectScope, ref } from 'vue'
 import { createWorkflowJournal } from '../src/live/aiWorkflowJournal.js'
 import { formatBubbleHtml, useAiTheme } from '../src/live/aiMarkdown.js'
 import { routeLocalWorkspace } from '../src/live/aiSkillCatalog.js'
+import { useAiComposerDrafts } from '../src/live/useAiComposerDrafts.js'
 import { useAiConversation } from '../src/live/useAiConversation.js'
 import { appendTranscript, computeVoiceBarLevel, encodeMonoWavBase64 } from '../src/live/useVoiceInput.js'
 
@@ -15,6 +16,54 @@ function memoryStorage() {
     removeItem: key => { map.delete(key) },
   }
 }
+
+test('新对话与历史对话分别保留待发送的文字、附件和项目上下文', async () => {
+  const scope = effectScope()
+  const storage = memoryStorage()
+  const attachment = ref(null)
+  const document = { filename: '采购清单.txt', text: '采购及库存需求' }
+  const conversation = scope.run(() => {
+    const result = useAiConversation({
+      request: async () => ({ items: [{ id: '101', title: '采购项目' }], next_cursor: null }),
+      organizationId: '236',
+      userId: '1',
+      storage,
+    })
+    useAiComposerDrafts({ ...result, attachment, clearAttachment: () => { attachment.value = null } })
+    return result
+  })
+
+  try {
+    const { sessions, activeSessionId, input, selectedId } = conversation
+    await conversation.loadProjects()
+    const firstId = activeSessionId.value
+    selectedId.value = '101'
+    input.value = '第一份草稿'
+    attachment.value = document
+    conversation.startNewSession(true)
+    const secondId = activeSessionId.value
+    assert.notEqual(secondId, firstId)
+    assert.equal(input.value, '')
+    assert.equal(attachment.value, null)
+    assert.equal(selectedId.value, '')
+    assert.equal(sessions.value.length, 2)
+    assert.doesNotMatch(storage.getItem('partnerledger-ai-sessions-v1:236:1'), /第一份草稿|采购清单/)
+
+    input.value = '第二份草稿'
+    conversation.switchSession(firstId)
+    assert.equal(input.value, '第一份草稿')
+    assert.deepEqual(attachment.value, document)
+    assert.equal(selectedId.value, '101')
+
+    conversation.deleteSession(firstId)
+    assert.equal(activeSessionId.value, secondId)
+    assert.equal(input.value, '第二份草稿')
+    assert.equal(attachment.value, null)
+    assert.equal(selectedId.value, '')
+  } finally {
+    scope.stop()
+  }
+})
 
 test('多步工作流日志传递跨步上下文，网络中断后从断点以原 requestId 幂等恢复', async () => {
   const storage = memoryStorage()

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElDialog } from 'element-plus'
 import { UiBadge, UiButton, UiField, UiIcon } from '../ui/index.js'
+import { copyText } from '../ui/clipboard.js'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { createAiSessionStore } from './aiChatSessions.js'
@@ -11,6 +12,7 @@ import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { streamWorkspaceChat } from './aiStreamClient.js'
 import { retailApi, readRetailCatalog } from './retailRequest.js'
 import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
+import { useAiComposerDrafts } from './useAiComposerDrafts.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './ai-workspace.css'
 
@@ -39,7 +41,7 @@ const sidebarCollapsed = ref(false)
 const mobileSidebarOpen = ref(false)
 const searchOpen = ref(false)
 const sessionQuery = ref('')
-const copiedTurnId = ref(0)
+const copiedTurn = ref(null)
 const showScrollBottom = ref(false)
 const isStreaming = ref(false)
 let streamAbort = null
@@ -63,7 +65,6 @@ const approvalError = ref('')
 const disposed = ref(false)
 let turnId = turns.value.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0)
 
-const busy = computed(() => Boolean(working.value || approval.value))
 const filteredSessions = computed(() => {
   const kw = sessionQuery.value.trim().toLowerCase()
   if (!kw) return sessions.value
@@ -103,12 +104,9 @@ function stopGeneration() {
 }
 
 async function copyTurnText(turn) {
-  if (!turn?.text || !navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(turn.text)
-    copiedTurnId.value = turn.id
-    setTimeout(() => { if (copiedTurnId.value === turn.id) copiedTurnId.value = 0 }, 2000)
-  } catch {}
+  if (!await copyText(turn?.text)) return
+  copiedTurn.value = turn
+  setTimeout(() => { if (copiedTurn.value === turn) copiedTurn.value = null }, 2000)
 }
 
 function onLogScroll() {
@@ -155,7 +153,7 @@ onMounted(async () => {
 })
 
 const {
-  recording, transcribing, autoSending, waveformBars, voiceError,
+  starting, recording, transcribing, autoSending, waveformBars, voiceError,
   startVoice, finishVoice, sendVoice, cancelVoice,
 } = useVoiceInput({
   request: props.request,
@@ -173,8 +171,13 @@ const {
   onReady: () => nextTick(() => composerInput.value?.focus()),
 })
 
+useAiComposerDrafts({ sessions, activeSessionId, input, attachment, clearAttachment })
+
+const sessionBusy = computed(() => Boolean(working.value || approval.value || extracting.value || starting.value || recording.value || transcribing.value))
+
 function submitComposer() {
-  if (extracting.value) return
+  if (extracting.value || working.value) return
+  if (approval.value) { reopenApproval(); return }
   if (attachment.value) {
     const combined = consumePrompt(input.value)
     input.value = ''
@@ -223,37 +226,33 @@ function persistCurrentSession() {
 }
 
 function startNewSession() {
-  if (working.value || approval.value) return
+  if (sessionBusy.value) return
   mobileSidebarOpen.value = false
-  const active = currentSessionObj()
-  if (active && active.turns.length === 0) {
-    input.value = ''
-    nextTick(() => composerInput.value?.focus())
-    return
+  if (turns.value.length || input.value || attachment.value) {
+    const fresh = sessionStore.makeEmptySession('')
+    sessions.value = [fresh, ...sessions.value]
+    activeSessionId.value = fresh.id
+    turns.value = []
+    sessionStore.saveSessions(fresh.id, sessions.value)
   }
-  const fresh = sessionStore.makeEmptySession('')
-  sessions.value = [fresh, ...sessions.value]
-  activeSessionId.value = fresh.id
-  turns.value = []
-  input.value = ''
-  sessionStore.saveSessions(fresh.id, sessions.value)
   nextTick(() => composerInput.value?.focus())
 }
 
 function switchSession(id) {
-  if (working.value || approval.value) return
+  if (sessionBusy.value) return
+  mobileSidebarOpen.value = false
+  if (id === activeSessionId.value) return
   const target = sessions.value.find(item => item.id === id)
   if (!target) return
   activeSessionId.value = target.id
   turns.value = (target.turns ?? []).map(item => reactive({ ...item }))
   turnId = turns.value.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0)
   sessionStore.saveSessions(activeSessionId.value, sessions.value)
-  mobileSidebarOpen.value = false
   nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight })
 }
 
 function deleteSession(id) {
-  if (working.value || approval.value) return
+  if (sessionBusy.value) return
   const remaining = sessions.value.filter(item => item.id !== id)
   if (!remaining.length) {
     const fresh = sessionStore.makeEmptySession('')
@@ -683,12 +682,12 @@ async function approve() {
   }
 }
 
-async function dispatch(value = input.value) {
-  const text = value.trim()
+async function dispatch(value) {
+  const text = (value ?? input.value).trim()
   if (!text || working.value) return
   if (approval.value) { reopenApproval(); return }
   if ([...text].length > 2000) { say('单条消息限 2000 字，请缩短后发送。'); return }
-  input.value = ''
+  if (value === undefined) input.value = ''
   say(text, { role: 'user' })
   working.value = '正在理解你的诉求并按需调取数据'
   let streamingTurn = null
@@ -823,7 +822,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
         <input v-model="sessionQuery" type="search" placeholder="筛选历史会话…" aria-label="筛选历史会话" />
       </div>
 
-      <button type="button" class="ai-new-chat-btn" :disabled="busy" @click="startNewSession">
+      <button type="button" class="ai-new-chat-btn" :disabled="sessionBusy" @click="startNewSession">
         <UiIcon name="new-chat" :size="15" />
         <span>新对话</span>
       </button>
@@ -837,14 +836,14 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
             class="ai-session-row"
             :class="{ 'is-active': sess.id === activeSessionId }"
           >
-            <button type="button" class="ai-session-btn" :disabled="busy" @click="switchSession(sess.id)">
+            <button type="button" class="ai-session-btn" :disabled="sessionBusy" @click="switchSession(sess.id)">
               <span>{{ sess.title }}</span>
             </button>
             <button
               v-if="sessions.length > 1 || sess.turns.length"
               type="button"
               class="ai-session-del"
-              :disabled="busy"
+              :disabled="sessionBusy"
               aria-label="删除此对话"
               title="删除此对话"
               @click.stop="deleteSession(sess.id)"
@@ -890,7 +889,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
             v-if="turns.length"
             type="button"
             class="ai-topbar-icon-btn"
-            :disabled="busy"
+            :disabled="sessionBusy"
             title="清空当前对话"
             aria-label="清空当前对话"
             @click="clearCurrentSession"
@@ -1025,11 +1024,11 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
                     <button
                       type="button"
                       class="ai-copy-btn"
-                      :aria-label="copiedTurnId === turn.id ? '已复制回复' : '复制回复内容'"
+                      :aria-label="copiedTurn === turn ? '已复制回复' : '复制回复内容'"
                       @click="copyTurnText(turn)"
                     >
-                      <UiIcon :name="copiedTurnId === turn.id ? 'check' : 'copy'" :size="12" />
-                      <span>{{ copiedTurnId === turn.id ? '已复制' : '复制' }}</span>
+                      <UiIcon :name="copiedTurn === turn ? 'check' : 'copy'" :size="12" />
+                      <span>{{ copiedTurn === turn ? '已复制' : '复制' }}</span>
                     </button>
                   </div>
                 </div>
