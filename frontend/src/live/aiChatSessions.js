@@ -118,6 +118,14 @@ export function createAiSessionStore(scopeKey, storage = globalThis.window?.loca
     saveSessions(activeId, sessions) {
       writeStore({ activeId, sessions })
     },
+    renameSession(activeId, sessions, id, title) {
+      const session = sessions.find(item => item.id === id)
+      const name = title.trim().slice(0, 48)
+      if (!session || !name) return
+      session.customTitle = name
+      session.title = name
+      writeStore({ activeId, sessions })
+    },
     buildUpdatedSession(session, turns, selectedProjectId) {
       const serialized = turns.slice(-MAX_TURNS_PER_SESSION).map(serializeTurn)
       return {

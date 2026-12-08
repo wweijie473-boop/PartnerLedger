@@ -135,8 +135,8 @@ export function useAiConversation(props, log) {
     sessionStore.saveSessions(activeSessionId.value, sessions.value)
   }
 
-  function clearCurrentSession() {
-    deleteSession(activeSessionId.value)
+  function renameSession(id, title) {
+    sessionStore.renameSession(activeSessionId.value, sessions.value, id, title)
   }
 
   const stepHandlers = {
@@ -1079,7 +1079,7 @@ export function useAiConversation(props, log) {
     input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects, loadingProjects, projectError, working, isStreaming,
     approval, approvalOpen, approvalError, pendingWrite, recoveryError,
     inquiryStepsPreview, applyMarkupToApproval, refreshApprovalMatches, refreshVisitPreview, formatMoneyCents,
-    startNewSession, switchSession, deleteSession, clearCurrentSession, stopGeneration,
+    startNewSession, switchSession, renameSession, deleteSession, stopGeneration,
     loadProjects, dispatch, fillManually, closeApproval, reopenApproval, declineApproval, approve, reviewSavedDraft, recoverWrite,
   }
 }

@@ -1,26 +1,3 @@
-import { ref } from 'vue'
-
-const THEME_STORAGE_KEY = 'partnerledger-ai-theme'
-
-export function useAiTheme(storage = globalThis.window?.localStorage) {
-  let initial = 'light'
-  try {
-    const saved = storage?.getItem(THEME_STORAGE_KEY)
-    if (saved === 'light' || saved === 'dark') initial = saved
-  } catch {}
-
-  const theme = ref(initial)
-
-  function toggleTheme() {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark'
-    try {
-      storage?.setItem(THEME_STORAGE_KEY, theme.value)
-    } catch {}
-  }
-
-  return { theme, toggleTheme }
-}
-
 function formatInlineMd(escapedLine) {
   return escapedLine
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')

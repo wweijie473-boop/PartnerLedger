@@ -4,8 +4,10 @@ import { UiBadge, UiButton, UiIcon } from '../ui/index.js'
 import { copyText } from '../ui/clipboard.js'
 import AiApprovalDialog from './AiApprovalDialog.vue'
 import AiBrandMark from './AiBrandMark.vue'
-import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
+import AiWorkspaceActions from './AiWorkspaceActions.vue'
+import { formatBubbleHtml } from './aiMarkdown.js'
 import { buildMorningBriefing } from './aiMorningBriefing.js'
+import { shouldSendOnEnter, useAiWorkspacePreferences } from './aiWorkspacePreferences.js'
 import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
 import { useAiComposerDrafts } from './useAiComposerDrafts.js'
 import { skillShortcuts, useAiConversation, workspaceSkills } from './useAiConversation.js'
@@ -23,6 +25,7 @@ const emit = defineEmits(['open-project', 'open-projects', 'open-opportunity', '
 
 const log = ref(null)
 const composerInput = ref(null)
+const workspaceActions = ref(null)
 const skillPopoverRef = ref(null)
 const skillTopBtnRef = ref(null)
 const skillPlusBtnRef = ref(null)
@@ -35,13 +38,13 @@ const copiedUrl = ref('')
 const copiedTurn = ref(null)
 const showScrollBottom = ref(false)
 
-const { theme, toggleTheme } = useAiTheme()
+const { theme, enterSends, setTheme, setEnterSends } = useAiWorkspacePreferences()
 
 const {
   input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects,
   loadingProjects, projectError, working, isStreaming, approval, approvalOpen, approvalError, pendingWrite, recoveryError,
   inquiryStepsPreview, applyMarkupToApproval, refreshApprovalMatches, refreshVisitPreview, formatMoneyCents,
-  startNewSession, switchSession, deleteSession, clearCurrentSession, stopGeneration,
+  startNewSession, switchSession, renameSession, deleteSession, stopGeneration,
   loadProjects, dispatch, fillManually, closeApproval, reopenApproval, declineApproval, approve, reviewSavedDraft, recoverWrite,
 } = useAiConversation(props, log)
 
@@ -219,7 +222,7 @@ onUnmounted(() => {
 })
 
 function onEnter(event) {
-  if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+  if (!shouldSendOnEnter(event, enterSends.value)) return
   event.preventDefault()
   skillsExpanded.value = false
   submitComposer()
@@ -279,7 +282,7 @@ function onEnter(event) {
                 :disabled="sessionBusy"
                 aria-label="删除此对话"
                 title="删除此对话"
-                @click.stop="deleteSession(sess.id)"
+                @click.stop="workspaceActions?.confirmDelete(sess)"
               >
                 <UiIcon name="close" :size="13" />
               </button>
@@ -305,7 +308,7 @@ function onEnter(event) {
               :disabled="sessionBusy"
               aria-label="删除此对话"
               title="删除此对话"
-              @click.stop="deleteSession(sess.id)"
+              @click.stop="workspaceActions?.confirmDelete(sess)"
             >
               <UiIcon name="close" :size="13" />
             </button>
@@ -335,6 +338,10 @@ function onEnter(event) {
           >
             <UiIcon name="sidebar-open" :size="16" />
           </button>
+          <button type="button" class="ai-topbar-icon-btn ai-compact-new-chat" aria-label="新对话" title="新对话"
+            :disabled="sessionBusy" @click="handleNewSession">
+            <UiIcon name="new-chat" :size="16" />
+          </button>
           <h1 id="ai-workspace-title" class="ai-topbar-title">{{ turns.length ? (activeSession?.title || 'AI 工作台') : 'AI 工作台' }}</h1>
           <span v-if="selectedProject" class="ai-topbar-project-badge">
             <UiIcon name="folder" :size="12" />
@@ -353,26 +360,11 @@ function onEnter(event) {
             <UiIcon name="workflow" :size="14" />
             <span>技能 ({{ skillShortcuts.length }})</span>
           </button>
-          <button
-            v-if="turns.length"
-            type="button"
-            class="ai-topbar-icon-btn"
-            :disabled="sessionBusy"
-            title="清空当前对话"
-            aria-label="清空当前对话"
-            @click="clearCurrentSession"
-          >
-            <UiIcon name="trash" :size="15" />
-          </button>
-          <button
-            type="button"
-            class="ai-topbar-icon-btn"
-            :title="theme === 'dark' ? '切换为极简浅色' : '切换为沉浸深色'"
-            :aria-label="theme === 'dark' ? '切换为极简浅色' : '切换为沉浸深色'"
-            @click="toggleTheme"
-          >
-            <UiIcon :name="theme === 'dark' ? 'sun' : 'moon'" :size="15" />
-          </button>
+          <AiWorkspaceActions
+            ref="workspaceActions" :theme="theme" :enter-sends="enterSends" :session="activeSession"
+            :has-turns="turns.length > 0" :busy="sessionBusy"
+            @update:theme="setTheme" @update:enter-sends="setEnterSends" @rename="renameSession" @delete="deleteSession"
+          />
         </div>
       </header>
 

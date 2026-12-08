@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { effectScope, ref } from 'vue'
+import { createAiSessionStore } from '../src/live/aiChatSessions.js'
 import { createWorkflowJournal } from '../src/live/aiWorkflowJournal.js'
-import { formatBubbleHtml, useAiTheme } from '../src/live/aiMarkdown.js'
+import { formatBubbleHtml } from '../src/live/aiMarkdown.js'
 import { routeLocalWorkspace } from '../src/live/aiSkillCatalog.js'
+import { shouldSendOnEnter, useAiWorkspacePreferences } from '../src/live/aiWorkspacePreferences.js'
 import { useAiComposerDrafts } from '../src/live/useAiComposerDrafts.js'
 import { useAiConversation } from '../src/live/useAiConversation.js'
 import { appendTranscript, computeVoiceBarLevel, encodeMonoWavBase64 } from '../src/live/useVoiceInput.js'
@@ -574,14 +576,37 @@ test('SSE 单跳流式打字机逐字渲染、实时工具状态更新与 propos
   scope.stop()
 })
 
-test('Codex 主题切换持久化且富文本渲染安全转义并支持标题、列表与表格', () => {
+test('工作台保存外观与回车键偏好，并保护输入法选词', () => {
   const storage = memoryStorage()
-  const t1 = useAiTheme(storage)
-  assert.equal(t1.theme.value, 'light')
-  t1.toggleTheme()
-  assert.equal(t1.theme.value, 'dark')
-  assert.equal(useAiTheme(storage).theme.value, 'dark')
+  const prefs = useAiWorkspacePreferences(storage)
+  assert.equal(prefs.theme.value, 'light')
+  assert.equal(prefs.enterSends.value, true)
+  prefs.setTheme('dark')
+  prefs.setEnterSends(false)
+  const restored = useAiWorkspacePreferences(storage)
+  assert.equal(restored.theme.value, 'dark')
+  assert.equal(restored.enterSends.value, false)
 
+  assert.equal(shouldSendOnEnter({}, true), true)
+  assert.equal(shouldSendOnEnter({}, false), false)
+  assert.equal(shouldSendOnEnter({ ctrlKey: true }, false), true)
+  assert.equal(shouldSendOnEnter({ metaKey: true }, false), true)
+  assert.equal(shouldSendOnEnter({ shiftKey: true }, true), false)
+  assert.equal(shouldSendOnEnter({ isComposing: true }, true), false)
+  assert.equal(shouldSendOnEnter({ keyCode: 229 }, true), false)
+})
+
+test('重命名的会话在刷新与继续发送消息后保留自定义标题', () => {
+  const store = createAiSessionStore('workspace', memoryStorage())
+  const { activeId, sessions } = store.loadInitial()
+  store.renameSession(activeId, sessions, activeId, '  财务采购讨论  ')
+  const [restored] = store.loadInitial().sessions
+  assert.equal(restored.title, '财务采购讨论')
+  const continued = store.buildUpdatedSession(restored, [{ id: 1, role: 'user', text: '新的消息' }], '')
+  assert.equal(continued.title, '财务采购讨论')
+})
+
+test('富文本渲染安全转义并支持标题、列表与表格', () => {
   const html = formatBubbleHtml('## 客户盘点\n- **海川精工** `<script>`\n1. 首期续签\n\n| 客户 | 状态 |\n| --- | --- |\n| 海川 | 正常 |')
   assert.match(html, /class="ai-md-h">客户盘点/)
   assert.match(html, /<strong>海川精工<\/strong>/)

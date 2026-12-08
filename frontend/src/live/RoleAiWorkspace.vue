@@ -7,8 +7,10 @@ import { createHttpProjectRepository } from '../channel/httpProjects.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { createAiSessionStore } from './aiChatSessions.js'
 import AiBrandMark from './AiBrandMark.vue'
-import { formatBubbleHtml, useAiTheme } from './aiMarkdown.js'
+import AiWorkspaceActions from './AiWorkspaceActions.vue'
+import { formatBubbleHtml } from './aiMarkdown.js'
 import { buildMorningBriefing } from './aiMorningBriefing.js'
+import { shouldSendOnEnter, useAiWorkspacePreferences } from './aiWorkspacePreferences.js'
 import { streamWorkspaceChat } from './aiStreamClient.js'
 import { retailApi, readRetailCatalog } from './retailRequest.js'
 import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
@@ -33,6 +35,7 @@ const options = { signal: controller.signal }
 
 const log = ref(null)
 const composerInput = ref(null)
+const workspaceActions = ref(null)
 const skillPopoverRef = ref(null)
 const skillTopBtnRef = ref(null)
 const skillPlusBtnRef = ref(null)
@@ -47,7 +50,7 @@ const isStreaming = ref(false)
 let streamAbort = null
 let userStopped = false
 
-const { theme, toggleTheme } = useAiTheme()
+const { theme, enterSends, setTheme, setEnterSends } = useAiWorkspacePreferences()
 
 const sessionStore = createAiSessionStore(`${props.role}:${props.organizationId}:${props.userId}`)
 const initialStore = sessionStore.loadInitial('')
@@ -270,8 +273,8 @@ function deleteSession(id) {
   sessionStore.saveSessions(activeSessionId.value, sessions.value)
 }
 
-function clearCurrentSession() {
-  deleteSession(activeSessionId.value)
+function renameSession(id, title) {
+  sessionStore.renameSession(activeSessionId.value, sessions.value, id, title)
 }
 
 onUnmounted(() => {
@@ -782,7 +785,7 @@ function triggerSkill(skill) {
 }
 
 function onEnter(event) {
-  if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+  if (!shouldSendOnEnter(event, enterSends.value)) return
   event.preventDefault()
   skillsExpanded.value = false
   submitComposer()
@@ -846,7 +849,7 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
               :disabled="sessionBusy"
               aria-label="删除此对话"
               title="删除此对话"
-              @click.stop="deleteSession(sess.id)"
+              @click.stop="workspaceActions?.confirmDelete(sess)"
             >
               <UiIcon name="close" :size="13" />
             </button>
@@ -875,6 +878,10 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
           >
             <UiIcon name="sidebar-open" :size="16" />
           </button>
+          <button type="button" class="ai-topbar-icon-btn ai-compact-new-chat" aria-label="新对话" title="新对话"
+            :disabled="sessionBusy" @click="startNewSession">
+            <UiIcon name="new-chat" :size="16" />
+          </button>
           <h1 id="role-ai-title" class="ai-topbar-title">
             {{ turns.length ? (activeSession?.title || 'AI 工作台') : (isVendor ? '软件厂商 AI 工作台' : '企业客户 AI 采购工作台') }}
           </h1>
@@ -885,26 +892,11 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
             <UiIcon name="workflow" :size="14" />
             <span>技能 ({{ shortcuts.length }})</span>
           </button>
-          <button
-            v-if="turns.length"
-            type="button"
-            class="ai-topbar-icon-btn"
-            :disabled="sessionBusy"
-            title="清空当前对话"
-            aria-label="清空当前对话"
-            @click="clearCurrentSession"
-          >
-            <UiIcon name="trash" :size="15" />
-          </button>
-          <button
-            type="button"
-            class="ai-topbar-icon-btn"
-            :title="theme === 'dark' ? '切换为极简浅色' : '切换为沉浸深色'"
-            :aria-label="theme === 'dark' ? '切换为极简浅色' : '切换为沉浸深色'"
-            @click="toggleTheme"
-          >
-            <UiIcon :name="theme === 'dark' ? 'sun' : 'moon'" :size="15" />
-          </button>
+          <AiWorkspaceActions
+            ref="workspaceActions" :theme="theme" :enter-sends="enterSends" :session="activeSession"
+            :has-turns="turns.length > 0" :busy="sessionBusy"
+            @update:theme="setTheme" @update:enter-sends="setEnterSends" @rename="renameSession" @delete="deleteSession"
+          />
         </div>
       </header>
 
