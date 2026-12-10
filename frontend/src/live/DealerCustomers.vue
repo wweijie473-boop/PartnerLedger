@@ -91,6 +91,7 @@ async function save() {
       <UiButton variant="primary" :disabled="busy" @click="draft = { name: '', contact: '', note: '' }">新增客户</UiButton>
       <UiButton v-if="request" :loading="inviteBusy" @click="generateInvite(false)">生成客户绑定码</UiButton>
       <UiButton @click="emit('navigate', 'assisted')">去代客下单</UiButton>
+      <a class="customer-table-link" href="/tables?source=customers">在表格工作台打开</a>
     </div>
     <p v-if="!invite && inviteError" class="form-error" role="alert">{{ inviteError }}</p>
     <div v-if="rows.length" class="table-scroll">
@@ -113,4 +114,5 @@ async function save() {
 
 <style scoped>
 .customer-list-actions { margin-block-end: var(--ui-space-4); }
+.customer-table-link { align-self: center; }
 </style>

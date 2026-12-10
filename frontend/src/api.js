@@ -42,6 +42,11 @@ const apiMessages = {
   sheet_request_too_large: '表格请求过大。',
   sheet_storage_unavailable: '表格存储暂不可用，请稍后重试。',
   sheet_search_busy: '表格查找暂时繁忙，请稍后重试。',
+  invalid_print_seal: '请上传不超过 1 MiB、边长不超过 1024 像素的 PNG 或 JPG 公章图片。',
+  print_seal_required: '请先上传公章，再设置用章权限。',
+  print_stamp_forbidden: '当前公章已移除，或账号没有用章权限。请刷新后重试。',
+  print_customers_changed: '部分客户已变更或不可见。请刷新客户列表后重试。',
+  print_request_conflict: '客户资料或用章设置已发生变化，请重新打开打印预览。',
 }
 
 export class ApiError extends Error {

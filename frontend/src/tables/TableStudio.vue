@@ -8,6 +8,7 @@ import { vPageFade } from '../ui/pageFade.js'
 import { accountPath, currentSession, saveSession, sessionFromCredentials } from '../auth-session.js'
 import { columnName, MAX_COLS, MAX_ROWS } from './cells.js'
 import DataGrid from './DataGrid.vue'
+import CustomerPrintWorkspace from './CustomerPrintWorkspace.vue'
 import { createTableRepository } from './httpSource.js'
 import { checkCSVCells, CSV_MAX_BYTES, prepareCSV, readCSV } from './csv.js'
 import './studio.css'
@@ -19,6 +20,7 @@ const error = ref(''), dialogError = ref(''), dialog = ref(null), editing = ref(
 const submitBusy = ref(false)
 const readingCSV = ref(false)
 const sidebarOpen = ref(true), collapseSidebar = ref(null), expandSidebar = ref(null)
+const businessCustomers = ref(false)
 let previousSubmission
 
 const labels = { private: '仅自己', org_read: '组织内可查看', org_edit: '组织内可编辑' }
@@ -28,6 +30,7 @@ const sheetGroups = computed(() => [
   { title: '我的表格', icon: Table2, items: sheets.value.filter(item => item.isOwner) },
   { title: '共享表格', icon: Users, items: sheets.value.filter(item => !item.isOwner) },
 ])
+const canViewBusinessCustomers = computed(() => user.value?.organization.kind === 'RESELLER' && user.value.member_role !== 'ENGINEER')
 const defaultColumns = () => Array.from({ length: 8 }, (_, i) => ({ label: '字段 ' + columnName(i), kind: 'auto' }))
 
 async function toggleSidebar() {
@@ -57,6 +60,7 @@ const repository = createTableRepository(authorized)
 function clearSession() {
   saveSession(null)
   user.value = null; sheets.value = []; selected.value = null; source.value = null
+  businessCustomers.value = false
 }
 async function signin() {
   busy.value = true
@@ -84,8 +88,13 @@ async function loadList(after) {
   nextCursor.value = page.nextCursor
 }
 async function loadWorkspace() {
-  const preferred = new URLSearchParams(location.search).get('sheet')
+  const params = new URLSearchParams(location.search)
+  const preferred = params.get('sheet')
   await loadList()
+  if (params.get('source') === 'customers' && canViewBusinessCustomers.value) {
+    await openCustomers()
+    return
+  }
   if (preferred) {
     try {
       const meta = await repository.source(preferred).getSheet()
@@ -105,19 +114,35 @@ function metadata(meta) {
   if (sheets.value.some(item => item.id === meta.id)) sheets.value = sheets.value.map(item => item.id === meta.id ? meta : item)
 }
 function openSheet(meta) {
+  businessCustomers.value = false
   selected.value = meta
   source.value = markRaw(repository.source(meta.id))
   const url = new URL(location.href)
+  url.searchParams.delete('source')
   url.searchParams.set('sheet', meta.id)
   history.replaceState(null, '', url)
 }
 async function pick(meta) {
-  if (selected.value?.id === meta.id) return
+  if (!businessCustomers.value && selected.value?.id === meta.id) return
   error.value = ''
   busy.value = true
   try {
     if (grid.value && !await grid.value.flush()) throw new Error('请先处理当前表格的未保存改动。')
     openSheet(meta)
+  } catch (failure) { error.value = failure.message }
+  finally { busy.value = false }
+}
+async function openCustomers() {
+  if (!canViewBusinessCustomers.value || businessCustomers.value) return
+  error.value = ''
+  busy.value = true
+  try {
+    if (grid.value && !await grid.value.flush()) throw new Error('请先处理当前表格的未保存改动。')
+    businessCustomers.value = true
+    const url = new URL(location.href)
+    url.searchParams.delete('sheet')
+    url.searchParams.set('source', 'customers')
+    history.replaceState(null, '', url)
   } catch (failure) { error.value = failure.message }
   finally { busy.value = false }
 }
@@ -288,14 +313,20 @@ onMounted(async () => {
           <button type="button" class="studio-primary" :disabled="busy" @click="openDialog('create')"><Plus aria-hidden="true" />新建表格</button>
           <button type="button" class="studio-quiet" :disabled="busy" @click="openDialog('import')"><Upload aria-hidden="true" />导入 CSV</button>
         </div>
-        <nav v-if="sheets.length" class="studio-groups" aria-label="我的表格和共享表格">
+        <nav v-if="sheets.length || canViewBusinessCustomers" class="studio-groups" aria-label="业务表格、我的表格和共享表格">
+          <div v-if="canViewBusinessCustomers" class="studio-group">
+            <h3>业务表格</h3>
+            <ul><li><button type="button" class="studio-quiet" :disabled="busy" :aria-current="businessCustomers ? 'page' : undefined" @click="openCustomers">
+              <Users aria-hidden="true" /><span>客户信息</span>
+            </button></li></ul>
+          </div>
           <div v-for="group in sheetGroups" :key="group.title" class="studio-group">
             <template v-if="group.items.length">
               <h3>{{ group.title }}</h3>
               <ul>
                 <li v-for="item in group.items" :key="item.id">
                   <button type="button" class="studio-quiet" :title="item.name" :disabled="busy"
-                    :aria-current="selected?.id === item.id ? 'page' : undefined" @click="pick(item)">
+                    :aria-current="!businessCustomers && selected?.id === item.id ? 'page' : undefined" @click="pick(item)">
                     <component :is="group.icon" aria-hidden="true" /><span>{{ item.name }}</span>
                   </button>
                 </li>
@@ -307,6 +338,15 @@ onMounted(async () => {
       </aside>
       <article v-page-fade.changes="selected?.id" class="studio-work">
         <p v-if="error" role="alert" class="studio-alert">{{ error }}</p>
+        <CustomerPrintWorkspace v-if="businessCustomers" :user="user" :request="authorized">
+          <template #sidebar-toggle>
+            <button v-if="!sidebarOpen" ref="expandSidebar" type="button" class="studio-quiet studio-icon" aria-label="展开表格列表"
+              title="展开表格列表" aria-controls="studio-sheet-list" aria-expanded="false" @click="toggleSidebar">
+              <PanelLeftOpen aria-hidden="true" />
+            </button>
+          </template>
+        </CustomerPrintWorkspace>
+        <template v-else>
         <div class="studio-title">
           <div class="studio-sheet-heading">
             <button v-if="!sidebarOpen" ref="expandSidebar" type="button" class="studio-quiet studio-icon" aria-label="展开表格列表"
@@ -330,6 +370,7 @@ onMounted(async () => {
         </div>
         <DataGrid v-if="selected" :key="selected.id" ref="grid" :source="source" :recovery-key="recoveryKey" studio @metadata="metadata" />
         <div v-else class="studio-empty">创建空白表格，或打开共享表格。</div>
+        </template>
       </article>
     </main>
     <dialog ref="dialog" class="studio-dialog" @cancel.prevent="closeDialog">

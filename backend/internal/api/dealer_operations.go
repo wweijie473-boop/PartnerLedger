@@ -23,6 +23,17 @@ const dealerCustomerOrganizations = `
 	SELECT customer_id FROM pl_channel_links WHERE reseller_id = ?
 	UNION SELECT customer_id FROM pl_retail_orders WHERE reseller_id = ?`
 
+const dealerCustomerRows = `
+	SELECT CONCAT('o', org.id) AS id, org.name, COALESCE(profile.contact, '') AS contact,
+		COALESCE(profile.note, '') AS note, link.customer_id IS NOT NULL AS linked, FALSE AS prospect
+	FROM (` + dealerCustomerOrganizations + `) known
+	JOIN pl_organizations org ON org.id = known.customer_id
+	LEFT JOIN pl_channel_links link ON link.customer_id = org.id AND link.reseller_id = ?
+	LEFT JOIN pl_dealer_customer_profiles profile ON profile.customer_id = org.id AND profile.reseller_id = ?
+	UNION ALL
+	SELECT CONCAT('p', id), prospect_name, contact, note, FALSE, TRUE
+	FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL`
+
 type dealerCustomerProfile struct {
 	ID           uint64
 	ResellerID   uint64
@@ -79,6 +90,7 @@ func (s server) registerDealerOperations(group *gin.RouterGroup) {
 	group.GET("/customers", s.dealerCustomers)
 	group.POST("/customers", s.saveDealerCustomer)
 	group.PUT("/customers/:id", s.saveDealerCustomer)
+	s.registerCustomerPrint(group.Group("/customer-print"))
 	group.GET("/renewals", s.dealerRenewals)
 	group.PUT("/renewals/:id", s.saveRenewalNote)
 }
@@ -124,18 +136,8 @@ func (s server) dealerCustomers(c *gin.Context) {
 		}
 	}
 	items := make([]operationsCustomer, 0)
-	err := s.db.WithContext(c.Request.Context()).Raw(`
-		SELECT * FROM (
-			SELECT CONCAT('o', org.id) AS id, org.name, COALESCE(profile.contact, '') AS contact,
-				COALESCE(profile.note, '') AS note, link.customer_id IS NOT NULL AS linked, FALSE AS prospect
-			FROM (`+dealerCustomerOrganizations+`) known
-			JOIN pl_organizations org ON org.id = known.customer_id
-			LEFT JOIN pl_channel_links link ON link.customer_id = org.id AND link.reseller_id = ?
-			LEFT JOIN pl_dealer_customer_profiles profile ON profile.customer_id = org.id AND profile.reseller_id = ?
-			UNION ALL
-			SELECT CONCAT('p', id), prospect_name, contact, note, FALSE, TRUE
-			FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL
-		) customers WHERE id > ? ORDER BY id LIMIT ?`,
+	err := s.db.WithContext(c.Request.Context()).Raw(
+		`SELECT * FROM (`+dealerCustomerRows+`) customers WHERE id > ? ORDER BY id LIMIT ?`,
 		dealer, dealer, dealer, dealer, dealer, after, operationsPageSize+1).Scan(&items).Error
 	var next *string
 	if len(items) > operationsPageSize {
