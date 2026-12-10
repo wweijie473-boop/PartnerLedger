@@ -344,7 +344,7 @@ async function signUp(event) {
   registrationErrors.username = signupUsernamePattern.test(account)
     ? '' : '用户名须为 2–64 个字符，以文字或数字开头，可使用点、下划线或连字符。'
   registrationErrors.password = ''
-  if (Array.from(password.value).length < 8) registrationErrors.password = '密码至少需要 8 个字符。'
+  if (!password.value) registrationErrors.password = '请输入密码。'
   else if (new TextEncoder().encode(password.value).length > 72) registrationErrors.password = '密码太长，请缩短后再试。'
   registrationErrors.confirmPassword = password.value === confirmPassword.value ? '' : '两次输入的密码不一致。'
   if (Object.values(registrationErrors).some(Boolean)) {
@@ -464,7 +464,7 @@ function openOpportunity(id = '', projectId = '') {
             <input v-bind="control" v-model="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
               :readonly="signingIn" required @input="registrationErrors.username = ''" />
           </UiField>
-          <UiField label="密码" :hint="isRegister ? '至少 8 个字符，支持粘贴。' : ''" :error="registrationErrors.password" required v-slot="{ control }">
+          <UiField label="密码" :error="registrationErrors.password" required v-slot="{ control }">
             <div class="access-password-control">
               <input v-bind="control" v-model="password" :type="showPassword ? 'text' : 'password'" :autocomplete="isRegister ? 'new-password' : 'current-password'"
                 autocapitalize="none" autocorrect="off" spellcheck="false" :readonly="signingIn" required

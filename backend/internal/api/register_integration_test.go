@@ -43,9 +43,12 @@ func testPublicRegistration(t *testing.T, db *gorm.DB, cache *redis.Client, rout
 	for _, kind := range []string{data.Manufacturer, data.Reseller, data.Customer} {
 		name := "integration_signup_" + strings.ToLower(kind) + "_" + suffix
 		password := "register-fixture-32"
+		if kind == data.Reseller {
+			password = "319406"
+		}
 		if kind == data.Customer {
 			name = "测试客户_" + suffix
-			password = "test8pwd"
+			password = "测"
 		}
 		var org struct {
 			ID uint64 `json:"organization_id,string"`
@@ -78,8 +81,9 @@ func testPublicRegistration(t *testing.T, db *gorm.DB, cache *redis.Client, rout
 		}
 	}
 	call("register", `{"organization_id":"1","organization_kind":"RESELLER"}`, 400, nil)
-	call("register", `{"username":"示例客户","password":"short12","organization_name":"Fixture","organization_kind":"CUSTOMER"}`, 400, nil)
-	for i := 0; i < registrationAttempts-7; i++ {
+	call("register", `{"username":"示例客户","password":"","organization_name":"Fixture","organization_kind":"CUSTOMER"}`, 400, nil)
+	call("register", fmt.Sprintf(`{"username":"示例客户","password":%q,"organization_name":"Fixture","organization_kind":"CUSTOMER"}`, strings.Repeat("密", 25)), 400, nil)
+	for i := 0; i < registrationAttempts-8; i++ {
 		call("register", `{"username":"example","password":"register-fixture-32","organization_name":"Fixture","organization_kind":"ADMIN"}`, 400, nil)
 	}
 	call("register", `{"organization_kind":"CUSTOMER"}`, 429, nil)

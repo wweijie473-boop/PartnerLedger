@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/auth"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/channel"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
 	"golang.org/x/crypto/bcrypt"
@@ -135,7 +136,7 @@ func (s server) createOrgMember(c *gin.Context) {
 	if role == "" {
 		role = data.RoleConsultant
 	}
-	if !memberUsernameFormat.MatchString(uname) || len(input.Password) < 6 || len(input.Password) > 72 || !validMemberRole(role) {
+	if !memberUsernameFormat.MatchString(uname) || !auth.ValidPassword(input.Password) || !validMemberRole(role) {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}

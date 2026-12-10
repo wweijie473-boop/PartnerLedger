@@ -37,7 +37,7 @@ paths:
               additionalProperties: false
               properties:
                 username: { type: string, minLength: 2, maxLength: 64, description: Unicode letters and numbers plus dots underscores and hyphens. Starts with a letter or number. }
-                password: { type: string, format: password, minLength: 8, description: At least 8 characters and at most 72 UTF-8 bytes. }
+                password: { type: string, format: password, minLength: 1, description: Nonempty and at most 72 UTF-8 bytes. }
                 organization_name: { type: string, minLength: 1, maxLength: 150 }
                 organization_kind: { type: string, enum: [RESELLER, MANUFACTURER, CUSTOMER] }
       responses:

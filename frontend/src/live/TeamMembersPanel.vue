@@ -93,8 +93,8 @@ async function createMember() {
     actionError.value = '请填写 3–64 位字母、数字、点、下划线或连字符作为登录账号。'
     return
   }
-  if (form.password.length < 6 || form.password.length > 72) {
-    actionError.value = '初始密码长度须为 6–72 位。'
+  if (!form.password || new TextEncoder().encode(form.password).length > 72) {
+    actionError.value = !form.password ? '请输入初始密码。' : '初始密码太长，请缩短后再试。'
     return
   }
   creating.value = true
@@ -149,8 +149,8 @@ onMounted(loadMembers)
         <UiField label="成员登录账号" hint="3–64 位字母数字或下划线" required v-slot="{ control }">
           <input v-bind="control" v-model.trim="form.username" placeholder="例如 tjzf_advisor" maxlength="64" required />
         </UiField>
-        <UiField label="初始登录密码" hint="至少 6 位" required v-slot="{ control }">
-          <input v-bind="control" v-model="form.password" type="password" placeholder="设置初始密码" maxlength="72" required />
+        <UiField label="初始登录密码" required v-slot="{ control }">
+          <input v-bind="control" v-model="form.password" type="password" autocomplete="new-password" placeholder="设置初始密码" required />
         </UiField>
         <UiField label="岗位角色权限" required v-slot="{ control }">
           <select v-bind="control" v-model="form.memberRole">
