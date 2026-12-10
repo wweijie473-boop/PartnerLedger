@@ -14,6 +14,7 @@ const props = defineProps({
   marketplace: Boolean,
   preview: Boolean,
 })
+const emit = defineEmits(['checkout'])
 const logo = computed(() => props.settings.logo || (props.marketplace ? '/brand/partnerledger-logo.png' : organizationLogo(props.name, 'vendor')))
 const search = ref('')
 const manufacturer = ref('')
@@ -34,6 +35,12 @@ const authorization = item => item.annual ? '年度授权' : item.license_term |
 const manufacturerLink = id => '/retail-store?' + new URLSearchParams({ vendor: id })
 const hasDirectOffers = computed(() => props.products.some(item => item.unit_cents > 0))
 const checkoutLink = product => props.code ? promotionStoreCheckoutLink(props.code, product) : customerCheckoutLink('', product)
+
+function openCheckout(event, product) {
+  if (!props.code || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  emit('checkout', product)
+}
 </script>
 
 <template>
@@ -85,7 +92,7 @@ const checkoutLink = product => props.code ? promotionStoreCheckoutLink(props.co
               <strong v-if="item.unit_cents > 0">{{ formatCents(BigInt(item.unit_cents)) }} <small>／份</small></strong>
               <span v-else>{{ code ? '暂未开放直购' : '项目询价' }}</span>
               <a v-if="!preview && item.unit_cents > 0" class="store-order-link" :href="checkoutLink(item.product_id)"
-                :aria-label="'立即订购 ' + item.name">立即订购</a>
+                :aria-label="'立即订购 ' + item.name" :aria-haspopup="code ? 'dialog' : undefined" @click="openCheckout($event, item.product_id)">立即订购</a>
               <a v-if="!preview && !code" class="store-inquiry-link" :href="customerInquiryLink(item.product_id)"
                 :aria-label="'发起项目询价 ' + item.name">发起项目询价</a>
             </div>
