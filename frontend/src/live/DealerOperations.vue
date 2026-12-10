@@ -67,6 +67,34 @@ async function submit(path, body, message) {
   }
 }
 
+async function saveRenewalNotes(entries) {
+  const confirmed = new Map(), failures = []
+  if (busy.value || loading.value) {
+    return { saved: [], failures: entries.map(({ id }) => ({ id, message: '工作台正在刷新，请稍后重试。' })) }
+  }
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    for (const { id, note } of entries) {
+      try {
+        await props.request(operations + '/renewals/' + encodeURIComponent(id), {
+          method: 'PUT', body: { note }, signal: controller.signal,
+        })
+        confirmed.set(id, note)
+      } catch (cause) {
+        failures.push({ id, message: cause.message })
+      }
+    }
+    if (confirmed.size && !controller.signal.aborted) {
+      state.value = { ...state.value, renewals: state.value.renewals.map(row =>
+        confirmed.has(row.id) ? { ...row, note: confirmed.get(row.id) } : row) }
+      await load()
+    }
+    return { saved: [...confirmed.keys()], failures }
+  } finally { busy.value = false }
+}
+
 function refreshOnFocus() {
   if (!busy.value && !loading.value) load()
 }
@@ -103,7 +131,7 @@ onUnmounted(() => {
       </UiCard>
     </template>
     <DealerCustomers v-else-if="view === 'customers'" :state="state" :busy="busy" :submit="submit" :request="request" @navigate="emit('navigate', $event)" />
-    <DealerRenewals v-else-if="view === 'renewals'" :rows="state.renewals" :busy="busy" :submit="submit" />
+    <DealerRenewals v-else-if="view === 'renewals'" :rows="state.renewals" :busy="busy || loading" :save-notes="saveRenewalNotes" />
     <UiCard v-else-if="view === 'application-queue'" title="财务申请记录">
       <label class="operations-check"><input v-model="pendingOnly" type="checkbox"> 仅看待处理申请</label>
       <div v-if="applications.length" class="table-scroll">

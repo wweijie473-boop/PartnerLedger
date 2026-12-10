@@ -1,54 +1,127 @@
 <script setup>
 import CarbonSearch from '../ui/CarbonSearch.vue'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { UiButton, UiCard, UiState } from '../ui/index.js'
-import { renewalDays } from './renewalDates.js'
+import DataGrid from '../tables/DataGrid.vue'
+import { currentRenewalWeek } from './renewalDates.js'
+import { filterRenewals, renewalCSV, renewalNoteLimit, renewalSource } from './renewalGrid.js'
 
-const props = defineProps({ rows: Array, busy: Boolean, submit: Function })
-const range = ref('all')
-const search = ref('')
-const draft = ref(null)
-const date = value => value ? new Date(value).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—'
-const sourceLabel = { promotion: '扫码购买', assisted: '代客下单' }
-const rows = computed(() => props.rows.map(row => ({ ...row, days: renewalDays(row.due_at) })).filter(row => {
-  const text = [row.customer, row.product_name, row.product_version, row.order_id, sourceLabel[row.source]].join(' ').toLowerCase()
-  if (!text.includes(search.value.trim().toLowerCase())) return false
-  if (range.value === 'all') return true
-  if (range.value === 'overdue') return row.days < 0
-  return row.days >= 0 && row.days <= Number(range.value)
-}).sort((left, right) => left.due_at.localeCompare(right.due_at)))
+const props = defineProps({ rows: Array, busy: Boolean, saveNotes: Function })
+const emptyFilters = () => ({ search: '', from: '', to: '', range: 'all' })
+const filters = reactive(emptyFilters())
+const applied = ref(emptyFilters())
+const drafts = reactive(new Map())
+const grid = ref(null)
+const displayed = shallowRef(null)
+const switching = ref(false), saving = ref(false)
+const writing = ref(false)
+const error = ref(''), notice = ref('')
+const disabled = computed(() => props.busy || switching.value || saving.value)
+let closed = false
+let generation = 0
+onBeforeUnmount(() => { closed = true })
+
+async function show(next, records = props.rows) {
+  if (switching.value) return
+  switching.value = true
+  try {
+    if (grid.value && !await grid.value.flush()) throw new Error('请先完成当前格的编辑。')
+    if (closed) return
+    const matches = filterRenewals(records, next)
+    applied.value = { ...next }
+    displayed.value = { key: ++generation, count: matches.length, source: renewalSource(matches, drafts) }
+  } catch (cause) { error.value = cause.message }
+  finally {
+    switching.value = false
+    if (!closed && records !== props.rows) void show(applied.value)
+  }
+}
+
+watch(() => props.rows, () => { if (!saving.value) void show(applied.value) }, { immediate: true })
+
+function applyFilters() {
+  error.value = ''
+  if (filters.from && filters.to && filters.from > filters.to) {
+    error.value = '到期日的结束日期应晚于或等于起始日期。'
+    return
+  }
+  void show(filters)
+}
+
+function selectWeek() {
+  Object.assign(filters, { ...currentRenewalWeek(), range: 'all' })
+  applyFilters()
+}
 
 async function save() {
-  const { id, note } = draft.value
-  if (await props.submit('renewals/' + id, { note }, '续费跟进已保存。')) draft.value = null
+  if (disabled.value) return
+  saving.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    if (grid.value && !await grid.value.flush()) throw new Error('请先完成当前格的编辑。')
+    const entries = [...drafts].map(([id, value]) => ({ id, note: value.trim() }))
+    if (!entries.length) { notice.value = '暂无待保存的备注。'; return }
+    const available = new Map(props.rows.map(row => [row.id, row.order_id]))
+    const invalid = entries.find(({ id, note }) => !available.has(id) || !note || Array.from(note).length > renewalNoteLimit)
+    if (invalid) throw new Error('订单 ' + (available.get(invalid.id) ?? invalid.id) +
+      ' 的备注需要填写 1 至 ' + renewalNoteLimit + ' 个字符，且订单仍可跟进。')
+    writing.value = true
+    const { saved, failures } = await props.saveNotes(entries)
+    if (closed) return
+    for (const id of saved) drafts.delete(id)
+    if (saved.length) notice.value = '已保存 ' + saved.length + ' 条跟进备注。'
+    if (failures.length) error.value = failures.length + ' 条备注未保存，草稿已保留。订单 ' +
+      (available.get(failures[0].id) ?? failures[0].id) + '：' + failures[0].message
+    await show(applied.value)
+  } catch (cause) { error.value = cause.message }
+  finally { writing.value = false; saving.value = false }
+}
+
+function exportWeek() {
+  error.value = ''
+  const week = currentRenewalWeek()
+  const records = filterRenewals(props.rows, week)
+  if (!records.length) { notice.value = '本周没有到期订单。'; return }
+  const url = URL.createObjectURL(new Blob([renewalCSV(records)], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = '续费跟进-' + week.from + '至' + week.to + '.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  notice.value = '已导出本周 ' + records.length + ' 条到期记录。'
 }
 </script>
 
 <template>
-  <UiCard v-if="draft" :title="'跟进续费 · ' + draft.customer">
-    <form class="operations-form" @submit.prevent="save">
-      <label>沟通结果与下一步<textarea v-autogrow v-model.trim="draft.note" required maxlength="300" /></label>
-      <div class="operations-actions"><UiButton type="submit" variant="primary" :loading="busy">保存跟进</UiButton><UiButton :disabled="busy" @click="draft = null">取消</UiButton></div>
+  <UiCard title="年度授权到期" description="双击跟进备注，或从 Excel 粘贴整列备注，再批量保存。">
+    <form class="renewal-filters" @submit.prevent="applyFilters">
+      <CarbonSearch v-model="filters.search" class="operations-search" label="搜索订单" placeholder="客户、产品、订单号或来源" visible-label />
+      <label>到期范围<select v-model="filters.range"><option value="all">全部</option><option value="7">7 天内</option><option value="30">30 天内</option><option value="90">90 天内</option><option value="overdue">已到期</option></select></label>
+      <label>到期日从<input v-model="filters.from" type="date" :max="filters.to || undefined"></label>
+      <label>到期日至<input v-model="filters.to" type="date" :min="filters.from || undefined"></label>
+      <UiButton type="submit" :disabled="disabled">筛选</UiButton>
+      <UiButton :disabled="disabled" @click="selectWeek">查看本周</UiButton>
+      <UiButton :disabled="disabled" @click="Object.assign(filters, emptyFilters()); applyFilters()">重置</UiButton>
     </form>
-  </UiCard>
-  <UiCard title="年度授权到期" description="按年度订购的订单在确认收款后进入续费台账。">
-    <div class="operations-actions">
-      <CarbonSearch v-model="search" class="operations-search" label="搜索订单" placeholder="客户、产品、订单号或来源" visible-label />
-      <label class="operations-search">到期范围<select v-model="range"><option value="all">全部</option><option value="7">7 天内</option><option value="30">30 天内</option><option value="90">90 天内</option><option value="overdue">已到期</option></select></label>
+    <div class="operations-actions renewal-actions">
+      <UiButton :disabled="disabled" @click="exportWeek">导出本周到期名单</UiButton>
+      <UiButton variant="primary" :loading="saving" :disabled="disabled" @click="save">
+        批量保存备注{{ drafts.size ? '（' + drafts.size + '）' : '' }}
+      </UiButton>
+      <small>本周按北京时间周一至周日计算，导出已保存的记录。</small>
     </div>
-    <div v-if="rows.length" class="table-scroll">
-      <table class="workspace-record-table" role="table" aria-label="续费跟进记录">
-        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">客户 / 产品</th><th scope="col" role="columnheader">订单 / 来源</th><th scope="col" role="columnheader">购买日期</th><th scope="col" role="columnheader">到期日 / 剩余天数</th><th scope="col" role="columnheader">最近跟进</th><th scope="col" role="columnheader">操作</th></tr></thead>
-        <tbody role="rowgroup"><tr v-for="row in rows" :key="row.id" role="row">
-          <td role="cell">{{ row.customer }}<small class="operations-meta">{{ row.product_name }} · {{ row.product_version }} · {{ row.quantity }} 份</small></td>
-          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">订单 / 来源</span>{{ row.order_id }}<small class="operations-meta">{{ sourceLabel[row.source] }}</small></td>
-          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">购买日期</span>{{ date(row.paid_at) }}</td>
-          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">到期日 / 剩余天数</span>{{ date(row.due_at) }}<small class="operations-meta">{{ row.days === 0 ? '今天到期' : row.days > 0 ? `剩余 ${row.days} 天` : `已逾期 ${-row.days} 天` }}</small></td>
-          <td role="cell"><span class="workspace-mobile-label" aria-hidden="true">最近跟进</span>{{ row.note || '未跟进' }}<small v-if="row.contacted_at" class="operations-meta">{{ date(row.contacted_at) }}</small></td>
-          <td class="workspace-record-action" role="cell"><UiButton variant="text" compact :disabled="busy" @click="draft = { ...row }">记录跟进</UiButton></td>
-        </tr></tbody>
-      </table>
-    </div>
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="notice" role="status">{{ notice }}</p>
+    <DataGrid v-if="displayed?.count" :key="displayed.key" ref="grid" :source="displayed.source" :read-only="writing" draft draft-label="跟进备注草稿" />
     <UiState v-else title="没有符合条件的购买记录" />
   </UiCard>
 </template>
+
+<style scoped>
+.renewal-filters { display:flex; align-items:end; flex-wrap:wrap; gap:10px; }
+.renewal-filters label { display:grid; gap:4px; font-size:.875rem; }
+.renewal-filters label :is(input,select) { min-height:40px; padding:6px 9px; border:1px solid var(--ui-border-strong); border-radius:4px; background:var(--ui-surface); color:var(--ui-ink); }
+.renewal-actions { margin-block:12px; align-items:center; }
+.renewal-actions small { color:var(--ui-ink-secondary); }
+</style>

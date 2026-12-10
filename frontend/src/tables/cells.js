@@ -61,10 +61,14 @@ export function parseClipboard(text) {
 }
 
 export function clipboardTSV(matrix) {
-  return matrix.map(row => row.map(value => {
-    if (/^[\s\uFEFF]*[=+@-]/u.test(value) && !isDecimal(value.trim()) || /^[\t\r\n]/.test(value)) value = "'" + value
+  return matrix.map(row => row.map(input => {
+    const value = safeSpreadsheetText(input)
     return /[\t\n\r"]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value
   }).join('\t')).join('\r\n')
+}
+
+export function safeSpreadsheetText(value) {
+  return /^[\s\uFEFF]*[=+@-]/u.test(value) && !isDecimal(value.trim()) || /^[\t\r\n]/.test(value) ? "'" + value : value
 }
 
 export const internalClipboard = 'application/x-partnerledger-table+json'

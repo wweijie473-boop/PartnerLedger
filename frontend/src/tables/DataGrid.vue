@@ -12,6 +12,7 @@ const props = defineProps({
   recoveryKey: { type: String, default: '' },
   readOnly: Boolean,
   draft: Boolean,
+  draftLabel: { type: String, default: '报价草稿' },
 })
 const emit = defineEmits(['metadata', 'dirty-change'])
 const rowHeight = 32, headerHeight = 40, indexWidth = 54, cellWidth = 148
@@ -31,6 +32,11 @@ const viewBusy = ref(false)
 let cache, queue, observer, editCommit, refreshing = false, closed = false, cachedRecovery
 
 const editable = computed(() => sheet.value?.canEdit && !props.readOnly)
+const canEditColumn = col => editable.value && !sheet.value?.columns[col]?.readOnly
+function validateColumn(col, input) {
+  const column = sheet.value.columns[col]
+  return column.validate ? column.validate(input) : validateCell(column.kind, input)
+}
 const columnLayout = computed(() => {
   let left = indexWidth
   return (sheet.value?.columns || []).map((_, col) => {
@@ -249,6 +255,7 @@ function jump(event) {
 }
 async function beginEdit(row, col, initial) {
   if (!editable.value || applying.value || state.value.error?.status === 409) return
+  if (!canEditColumn(col)) { editingError.value = '此列为只读。'; return }
   const loaded = raw(row, col)
   if (loaded === undefined) {
     await cache.load(row, col)
@@ -268,7 +275,8 @@ async function apply(cells, record = true) {
     const before = [], after = []
     for (const cell of cells) {
       if (!sheet.value.columns[cell.col] || cell.row >= sheet.value.rowCount) throw new Error('所选区域超出表格范围。')
-      const invalid = validateCell(sheet.value.columns[cell.col].kind, cell.input)
+      if (!canEditColumn(cell.col)) throw new Error(columnName(cell.col) + ' 列为只读。')
+      const invalid = validateColumn(cell.col, cell.input)
       if (invalid) throw new Error(columnName(cell.col) + (cell.row + 1) + '：' + invalid)
     }
     await Promise.all(cells.map(cell => cache.load(cell.row, cell.col)))
@@ -309,8 +317,8 @@ async function replaceMatches(matches, revision) {
 
   const before = [], after = []
   for (const { row, col, input, proposed } of matches) {
-    const kind = sheet.value.columns[col]?.kind
-    if (!kind || row < 0 || row >= sheet.value.rowCount || typeof proposed !== 'string' || validateCell(kind, proposed)) {
+    if (!sheet.value.columns[col] || !canEditColumn(col) || row < 0 || row >= sheet.value.rowCount ||
+      typeof proposed !== 'string' || validateColumn(col, proposed)) {
       throw new Error('替换结果不符合表格列设置。')
     }
     before.push({ row, col, input })
@@ -491,7 +499,7 @@ onBeforeUnmount(() => {
       <div class="grid-toolbar">
         <button type="button" :disabled="!undoStack.length || !editable" @click="undo()">撤销</button>
         <button type="button" :disabled="!redoStack.length || !editable" @click="undo(true)">重做</button>
-        <button type="button" :disabled="!editable || !state.dirty || state.running || state.error?.status === 409" @click="queue.retry()">立即保存</button>
+        <button v-if="!draft" type="button" :disabled="!editable || !state.dirty || state.running || state.error?.status === 409" @click="queue.retry()">立即保存</button>
         <button v-if="source.search" type="button" @click="searchDialog.open(false)">查找</button>
         <button type="button" :aria-pressed="freeze" @click="freeze = !freeze">{{ freeze ? '取消冻结表头' : '冻结表头' }}</button>
         <button type="button" :disabled="!editable || !rowCount || bounds.bottom <= bounds.top" @click="fillDown">向下填充</button>
@@ -500,7 +508,7 @@ onBeforeUnmount(() => {
             <option :value="108">窄</option><option :value="cellWidth">标准</option><option :value="220">宽</option><option :value="320">加宽</option>
           </select>
         </label>
-        <span class="grid-save-status" :class="{ warning: Boolean(state.error) }" role="status">{{ editable ? (draft ? '报价草稿' : status) : '只读' }}</span>
+        <span class="grid-save-status" :class="{ warning: Boolean(state.error) }" role="status">{{ editable ? (draft ? draftLabel : status) : '只读' }}</span>
       </div>
       <details v-if="source.viewRows" class="grid-view">
         <summary>筛选与排序</summary>
@@ -526,7 +534,7 @@ onBeforeUnmount(() => {
       <div class="grid-formula">
         <input class="grid-address" aria-label="转到单元格" :value="address" @keydown.enter.prevent="jump" />
         <span class="grid-fx" aria-hidden="true">ƒx</span>
-        <textarea v-autogrow v-model="bar" rows="1" aria-label="单元格内容" :readonly="!editable || !rowCount"
+        <textarea v-autogrow v-model="bar" rows="1" aria-label="单元格内容" :readonly="!canEditColumn(selected.col) || !rowCount"
           @focus="barFocused = true" @blur="finishBar" @keydown.enter.exact.prevent="finishBar(); focusGrid()" />
       </div>
       <div ref="grid" role="grid" tabindex="0" class="grid-scroll" :aria-label="sheet.name"
@@ -544,7 +552,7 @@ onBeforeUnmount(() => {
             :style="{ top: headerHeight + position * rowHeight + 'px' }">
             <div class="grid-index" role="rowheader" aria-colindex="1">{{ row + 1 }}</div>
             <div v-for="col in columns" :id="domID(row, col)" :key="col" class="grid-cell" role="gridcell"
-              :aria-label="columnName(col) + (row + 1)" :aria-colindex="col + 2" :aria-selected="inRange(row, col)"
+              :aria-label="columnName(col) + (row + 1)" :aria-colindex="col + 2" :aria-selected="inRange(row, col)" :aria-readonly="!canEditColumn(col)"
               :class="{ selected: inRange(row, col), active: row === selected.row && col === selected.col }"
               :style="cellStyle(col)"
               @pointerdown="clickCell($event, row, col)" @pointerenter="$event.buttons === 1 && !editor && select(row, col, true, false)"
