@@ -12,6 +12,7 @@ import LiveOpportunities from './live/LiveOpportunities.vue'
 import ManufacturerStorefront from './live/ManufacturerStorefront.vue'
 import TeamMembersPanel from './live/TeamMembersPanel.vue'
 import { useWorkspaceEvents } from './live/useWorkspaceEvents.js'
+import { promotionCheckoutReturn } from './live/retailRequest.js'
 import { entrances, organizationKinds, organizationRole } from './live/entrances.js'
 import { UiBadge, UiButton, UiCard, UiField, UiIcon, UiState } from './ui/index.js'
 
@@ -45,6 +46,7 @@ const accessNotice = ref('')
 const identityError = ref('')
 const logoutError = ref('')
 const entryParams = new URLSearchParams(location.search)
+const storeCheckout = props.role === 'customer' ? promotionCheckoutReturn(entryParams) : ''
 const view = ref(entryParams.get('view') || (entryParams.has('project') ? 'projects' : 'overview'))
 const captureProject = ref(entryParams.get('captureProject') || '')
 const aiProject = ref(entryParams.get('project') || '')
@@ -166,6 +168,10 @@ async function loadIdentity() {
     if (requestedRole && requestedRole !== accountRole) {
       await authenticated('/api/auth/logout', { method: 'POST' })
       clearSession('此账号属于' + entrances[accountRole].label + '组织，请从对应入口登录。')
+      return
+    }
+    if (accountRole === 'customer' && storeCheckout) {
+      location.replace(storeCheckout)
       return
     }
     requestedRole = undefined
@@ -441,7 +447,8 @@ function openOpportunity(id = '', projectId = '') {
       <h1 id="access-title">{{ accessTitle }}</h1>
       <UiCard class="access-panel">
         <form class="form-grid" aria-labelledby="access-title" @input="animateTyping" @submit.prevent="isRegister ? signUp($event) : signIn()">
-          <fieldset class="access-roles" :disabled="signingIn">
+          <p v-if="storeCheckout" class="access-notice">使用企业客户账号登录后，将返回厂商专区继续订购。</p>
+          <fieldset v-else class="access-roles" :disabled="signingIn">
             <legend>选择身份</legend>
             <div class="access-role-options">
               <label v-for="(identity, role) in entrances" :key="role">

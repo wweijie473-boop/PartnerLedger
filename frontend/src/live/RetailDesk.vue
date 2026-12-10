@@ -17,7 +17,7 @@ import {
   retailApi as api, retailCheckoutStorageKey, saveRetailCheckout, withRetailCheckoutLock,
 } from './retailRequest.js'
 
-const props = defineProps({ mode: String, title: String, role: String, request: Function, identity: String })
+const props = defineProps({ mode: String, title: String, role: String, request: Function, identity: String, embedded: Boolean })
 const emit = defineEmits(['navigate'])
 const params = new URLSearchParams(location.search)
 const code = params.get('code') ?? ''
@@ -63,6 +63,7 @@ const active = ref(true)
 const annual = ref(false)
 const href = ref('')
 const qr = ref('')
+const promotionHasDirectOffers = ref(null)
 const status = ref('')
 const actionOrder = ref('')
 const reference = ref('')
@@ -178,6 +179,7 @@ async function run(task) {
 function clearPromotionCode() {
   href.value = ''
   qr.value = ''
+  promotionHasDirectOffers.value = null
 }
 function generate() {
   run(async () => {
@@ -188,6 +190,11 @@ function generate() {
     const image = await qrCode.toDataURL(url.href, { width:320, margin:4 })
     href.value = url.href
     qr.value = image
+    promotionHasDirectOffers.value = null
+    try {
+      const page = await read(api + '/store/' + encodeURIComponent(result.code))
+      promotionHasDirectOffers.value = page.items.some(item => item.unit_cents > 0)
+    } catch {}
   })
 }
 function copyCustomerLink(id) {
@@ -316,13 +323,13 @@ function advance(row, action, refValue) {
 
 <template>
     <CarbonParentLink v-if="customerOrderDetail" :href="workspaceViewHref(mode)" @back="emit('navigate', mode)">{{ title }}</CarbonParentLink>
-    <CarbonPageHeader :title="customerOrderDetail ? '订单详情' : title">
+    <CarbonPageHeader v-if="!embedded" :title="customerOrderDetail ? '订单详情' : title">
       <template #actions><cds-button kind="ghost" size="md" :disabled="loading || busy" @click="load">刷新</cds-button></template>
     </CarbonPageHeader>
     <CarbonNotice v-if="error" kind="error">{{ error }}</CarbonNotice>
     <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>
     <UiButton v-if="orderID !== null && !customerOrderDetail" compact @click="emit('navigate', mode)">查看全部订单</UiButton>
-    <p v-if="checkout && capable"><a :href="storefront">{{ code ? '返回厂商专区' : '返回软件商城' }}</a></p>
+    <p v-if="checkout && capable && !embedded"><a :href="storefront">{{ code ? '返回厂商专区' : '返回软件商城' }}</a></p>
     <UiCard v-if="pendingCheckout" title="待核对订单提交">
       <p class="muted">
         原订单商品编号 {{ pendingCheckout.product_id }} · {{ pendingCheckout.quantity }} 份 · 单价 {{ money(pendingCheckout.expected_unit_cents) }}
@@ -340,7 +347,7 @@ function advance(row, action, refValue) {
     <UiCard v-else-if="promotion" title="厂商专属推广码">
       <p class="muted">客户扫码进入本平台的厂商订购专区。通过该入口提交的订单会归属当前代理商。</p>
       <form class="retail-form" @submit.prevent="generate">
-        <UiField label="推广厂商" hint="厂商发布专区或开放商品直购后，即可生成推广码。" required v-slot="{ control }">
+        <UiField label="推广厂商" hint="客户可在专区购买厂商已开放直购的商品。" required v-slot="{ control }">
           <select v-bind="control" v-model="maker" required :disabled="busy" @change="clearPromotionCode">
             <option value="">选择厂商</option><option v-for="[id,name] in makers" :key="id" :value="id">{{ name }}</option>
           </select>
@@ -351,6 +358,7 @@ function advance(row, action, refValue) {
       <div v-if="qr" class="retail-qr">
         <img :src="qr" width="240" height="240" alt="扫码查看厂商订购产品">
         <div><a :href="href" target="_blank" rel="noopener">预览推广页面</a><input :value="href" readonly aria-label="推广链接"><UiButton @click="copyLink">复制链接</UiButton> <a :href="qr" download="partnerledger-promotion.png">保存二维码</a>
+          <p v-if="promotionHasDirectOffers === false" role="status">此码可打开厂商专区，目前厂商尚未开放直购商品。</p>
           <p v-if="localPreview" class="muted">当前为本机预览。手机扫码请用电脑的局域网地址打开工作台，再生成二维码。</p>
           <p v-else-if="configuredLanPreview" class="muted">扫码前请让手机和电脑接入同一个局域网。</p>
         </div>
@@ -372,12 +380,14 @@ function advance(row, action, refValue) {
     </UiCard>
 
     <UiCard v-else-if="assisted || checkout" :title="assisted ? '创建代客订单' : '核对订购信息'">
-      <p class="muted">{{ assisted ? '创建订单后，把确认链接发给关联客户。客户登录后确认订单并向厂商付款。' : '提交后请按厂商提供的方式付款，由厂商核对并登记收款。' }}</p>
+      <p class="muted">{{ assisted ? '创建订单后，把确认链接发给关联客户。客户登录后确认订单并向厂商付款。' : '下单后请按收款方提供的方式付款，由厂商核对并登记收款。' }}</p>
       <form v-if="!pendingCheckout && offers.length && (!assisted || customers.length)" class="retail-form" @submit.prevent="submitOrder">
         <label v-if="assisted">关联客户<select v-model="customer" required><option value="">选择客户</option><option v-for="item in customers" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-        <label>订购产品<select v-model="product" required><option value="">选择产品</option><option v-for="item in offers" :key="item.product_id" :value="item.product_id">{{ item.manufacturer }} · {{ item.name }} · {{ item.version }} · {{ money(item.unit_cents) }}</option></select></label>
+        <p v-if="embedded && selected">{{ selected.version }} · {{ money(selected.unit_cents) }}／份</p>
+        <label v-else>订购产品<select v-model="product" required><option value="">选择产品</option><option v-for="item in offers" :key="item.product_id" :value="item.product_id">{{ item.manufacturer }} · {{ item.name }} · {{ item.version }} · {{ money(item.unit_cents) }}</option></select></label>
         <label>订购数量<input v-model.number="quantity" required type="number" min="1" max="10000" step="1"></label>
         <p v-if="selected">订单金额 <strong>{{ money(total) }}</strong><span v-if="selected.annual"> · 年度授权</span></p>
+        <p v-if="checkout && selected">收款方 <strong>{{ selected.manufacturer }}</strong></p>
         <UiButton type="submit" variant="primary" :loading="busy">{{ assisted ? '提交客户确认' : '确认并下单' }}</UiButton>
       </form>
       <UiState v-else-if="!pendingCheckout" :title="assisted && !customers.length ? '暂无关联客户' : '该入口暂无可订购产品'" />
@@ -388,7 +398,7 @@ function advance(row, action, refValue) {
         <template #actions><CarbonStatusTag :tone="tones[detailOrder.status]">{{ labels[detailOrder.status] }}</CarbonStatusTag></template>
         <dl class="retail-order-facts">
           <div><dt>软件版本</dt><dd>{{ detailOrder.product_version || '—' }}</dd></div>
-          <div><dt>软件厂商</dt><dd>{{ detailOrder.manufacturer }}</dd></div>
+          <div><dt>收款方 / 软件厂商</dt><dd>{{ detailOrder.manufacturer }}</dd></div>
           <div><dt>代理商</dt><dd>{{ detailOrder.reseller || '—' }}</dd></div>
           <div><dt>订单来源</dt><dd>{{ sourceLabels[detailOrder.source] }}</dd></div>
           <div><dt>订购数量</dt><dd>{{ detailOrder.quantity }} 份</dd></div>

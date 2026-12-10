@@ -21,6 +21,22 @@ export function customerCheckoutLink(code, product) {
   return '/login/customer?' + new URLSearchParams({ view: 'checkout', ...(code && { code }), product })
 }
 
+export function promotionStoreCheckoutLink(code, product) {
+  return '/retail-store?' + new URLSearchParams({ code, product }) + '#storefront-checkout'
+}
+
+export function promotionCheckoutIdentityLink(code, product, mode = 'login') {
+  return '/' + mode + '/customer?' + new URLSearchParams({ view: 'checkout', code, product, shop: '1' })
+}
+
+export function promotionCheckoutReturn(params) {
+  const code = params.get('code') || ''
+  const product = params.get('product') || ''
+  return params.get('view') === 'checkout' && params.get('shop') === '1' && /^[a-f0-9]{32}$/.test(code) && /^[1-9]\d{0,19}$/.test(product)
+    ? promotionStoreCheckoutLink(code, product)
+    : ''
+}
+
 export function customerInquiryLink(product) {
   return '/login/customer?' + new URLSearchParams({ view: 'projects', create: '1', product })
 }

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { organizationLogo } from '../entrances.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { UiIcon, UiState } from '../ui/index.js'
-import { customerCheckoutLink, customerInquiryLink } from './retailRequest.js'
+import { customerCheckoutLink, customerInquiryLink, promotionStoreCheckoutLink } from './retailRequest.js'
 import { imageThumbnail } from './manufacturerMedia.js'
 
 const props = defineProps({
@@ -32,6 +32,8 @@ const matching = computed(() => {
 })
 const authorization = item => item.annual ? '年度授权' : item.license_term || '以厂商说明为准'
 const manufacturerLink = id => '/retail-store?' + new URLSearchParams({ vendor: id })
+const hasDirectOffers = computed(() => props.products.some(item => item.unit_cents > 0))
+const checkoutLink = product => props.code ? promotionStoreCheckoutLink(props.code, product) : customerCheckoutLink('', product)
 </script>
 
 <template>
@@ -53,8 +55,11 @@ const manufacturerLink = id => '/retail-store?' + new URLSearchParams({ vendor: 
         </div>
         <img v-if="settings.cover" :src="settings.cover" alt="" referrerpolicy="no-referrer" class="hero-image">
       </section>
+      <slot name="checkout" />
       <section id="storefront-products" class="product-section" aria-labelledby="storefront-catalog-title">
         <h2 id="storefront-catalog-title">{{ marketplace ? '软件目录' : settings.catalog_title || '产品目录' }}</h2>
+        <p v-if="code && !hasDirectOffers" class="storefront-purchase-note" role="status">{{ name }}暂未开放直购。已发布的商品可在这里浏览。</p>
+        <p v-else-if="code" class="storefront-purchase-note">选择商品后可在本专区下单，货款直接付给{{ name }}。</p>
         <div v-if="products.length && !preview" class="marketplace-filters" role="search" aria-label="搜索软件">
           <label>查找软件<input v-model="search" type="search" placeholder="软件名称、厂商或类别"></label>
           <label v-if="marketplace">厂商<select v-model="manufacturer"><option value="">全部厂商</option><option v-for="[id, label] in manufacturers" :key="id" :value="id">{{ label }}</option></select></label>
@@ -78,10 +83,10 @@ const manufacturerLink = id => '/retail-store?' + new URLSearchParams({ vendor: 
             </details>
             <div class="product-action">
               <strong v-if="item.unit_cents > 0">{{ formatCents(BigInt(item.unit_cents)) }} <small>／份</small></strong>
-              <span v-else>项目询价</span>
-              <a v-if="!preview && item.unit_cents > 0" class="store-order-link" :href="customerCheckoutLink(code, item.product_id)"
+              <span v-else>{{ code ? '暂未开放直购' : '项目询价' }}</span>
+              <a v-if="!preview && item.unit_cents > 0" class="store-order-link" :href="checkoutLink(item.product_id)"
                 :aria-label="'立即订购 ' + item.name">立即订购</a>
-              <a v-if="!preview" class="store-inquiry-link" :href="customerInquiryLink(item.product_id)"
+              <a v-if="!preview && !code" class="store-inquiry-link" :href="customerInquiryLink(item.product_id)"
                 :aria-label="'发起项目询价 ' + item.name">发起项目询价</a>
             </div>
           </article>
@@ -113,6 +118,7 @@ const manufacturerLink = id => '/retail-store?' + new URLSearchParams({ vendor: 
 .hero-text a { display:inline-flex; gap:8px; margin-top:20px; color:var(--store-accent); font-weight:600; }
 .hero-image { width:100%; height:100%; max-height:380px; min-height:180px; object-fit:cover; }
 .product-section h2 { margin:0 0 14px; font-size:1.35rem; }
+.storefront-purchase-note { margin:0 0 16px; padding:10px 12px; background:var(--store-bg); color:inherit; }
 .marketplace-filters { display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px; margin-bottom:18px; }
 .marketplace-filters label { display:grid; gap:5px; min-width:0; font-size:.875rem; }
 .marketplace-filters :is(input, select) { width:100%; min-height:44px; padding:8px 10px; color:inherit; background:#fff; border:1px solid #c1cbdc; }
