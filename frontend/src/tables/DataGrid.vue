@@ -11,6 +11,7 @@ const props = defineProps({
   source: { type: Object, required: true },
   recoveryKey: { type: String, default: '' },
   readOnly: Boolean,
+  draft: Boolean,
 })
 const emit = defineEmits(['metadata', 'dirty-change'])
 const rowHeight = 32, headerHeight = 40, indexWidth = 54, cellWidth = 148
@@ -24,23 +25,42 @@ const loading = ref(true), applying = ref(false)
 const epoch = ref(0)
 const state = shallowRef({ dirty: false, running: false, error: null, overlay: new Map() })
 const undoStack = shallowRef([]), redoStack = shallowRef([])
-let cache, queue, observer, refreshing = false, closed = false, cachedRecovery
+const freeze = ref(true), widths = ref({}), projection = shallowRef(null)
+const viewForm = ref({ column: 0, filter: '', order: '', first: 1, last: 1 })
+const viewBusy = ref(false)
+let cache, queue, observer, editCommit, refreshing = false, closed = false, cachedRecovery
 
 const editable = computed(() => sheet.value?.canEdit && !props.readOnly)
+const columnLayout = computed(() => {
+  let left = indexWidth
+  return (sheet.value?.columns || []).map((_, col) => {
+    const width = widths.value[col] ?? cellWidth
+    const position = { left, width }
+    left += width
+    return position
+  })
+})
+const rowCount = computed(() => projection.value?.rows.length ?? sheet.value?.rowCount ?? 0)
+const originalRow = position => projection.value?.rows[position] ?? position
+const positions = computed(() => new Map(projection.value?.rows.map((row, index) => [row, index])))
+const shownRow = row => projection.value ? positions.value.get(row) ?? -1 : row
+const cellStyle = col => ({ left: columnLayout.value[col].left + 'px', width: columnLayout.value[col].width + 'px' })
 const canvas = computed(() => sheet.value && {
-  width: indexWidth + sheet.value.columns.length * cellWidth + 'px',
-  height: headerHeight + sheet.value.rowCount * rowHeight + 'px',
+  width: columnLayout.value.at(-1).left + columnLayout.value.at(-1).width + 'px',
+  height: headerHeight + rowCount.value * rowHeight + 'px',
 })
 function indices(start, length, capacity, size, overscan) {
   const first = Math.max(0, Math.floor(start / size) - overscan)
   const last = Math.min(capacity, Math.ceil((start + length) / size) + overscan)
   return Array.from({ length: last - first }, (_, i) => i + first)
 }
-const rows = computed(() => sheet.value ? indices(viewport.value.y, viewport.value.height, sheet.value.rowCount, rowHeight, 5) : [])
-const columns = computed(() => sheet.value ? indices(viewport.value.x, viewport.value.width, sheet.value.columns.length, cellWidth, 2) : [])
+const rows = computed(() => indices(viewport.value.y, viewport.value.height, rowCount.value, rowHeight, 5)
+  .map(position => ({ position, row: originalRow(position) })))
+const columns = computed(() => columnLayout.value.flatMap(({ left, width }, col) =>
+  left + width >= viewport.value.x - cellWidth * 2 && left < viewport.value.x + viewport.value.width + cellWidth * 2 ? [col] : []))
 const address = computed(() => columnName(selected.value.col) + (selected.value.row + 1))
 const bounds = computed(() => ({
-  top: Math.min(selected.value.row, anchor.value.row), bottom: Math.max(selected.value.row, anchor.value.row),
+  top: Math.min(shownRow(selected.value.row), shownRow(anchor.value.row)), bottom: Math.max(shownRow(selected.value.row), shownRow(anchor.value.row)),
   left: Math.min(selected.value.col, anchor.value.col), right: Math.max(selected.value.col, anchor.value.col),
 }))
 const status = computed(() => {
@@ -50,7 +70,7 @@ const status = computed(() => {
   return state.value.dirty ? '待保存' : '已保存'
 })
 const domID = (r, c) => 'cell-' + sheet.value.id + '-' + r + '-' + c
-const activeID = computed(() => sheet.value && rows.value.includes(selected.value.row) && columns.value.includes(selected.value.col)
+const activeID = computed(() => sheet.value && rows.value.some(item => item.row === selected.value.row) && columns.value.includes(selected.value.col)
   ? domID(selected.value.row, selected.value.col) : undefined)
 
 function recover() {
@@ -82,6 +102,7 @@ function changed(value) {
 function connect(meta) {
   cache?.close()
   sheet.value = meta
+  if (!viewForm.value.order && !viewForm.value.filter && !projection.value) viewForm.value.last = Math.min(meta.rowCount, 10000)
   cache = createWindowCache({
     source: props.source, sheet: meta,
     onData: () => { epoch.value++ },
@@ -154,7 +175,8 @@ function raw(row, col) {
 function display(row, col) { return displayCell(row, col, raw, sheet.value.rowCount, sheet.value.columns) }
 function inRange(row, col) {
   const { top, bottom, left, right } = bounds.value
-  return row >= top && row <= bottom && col >= left && col <= right
+  const position = shownRow(row)
+  return position >= top && position <= bottom && col >= left && col <= right
 }
 function measure() {
   if (!grid.value) return
@@ -162,7 +184,7 @@ function measure() {
   viewport.value = { x: el.scrollLeft, y: el.scrollTop, width: el.clientWidth, height: el.clientHeight }
 }
 function select(row, col, extend = false, scroll = true) {
-  if (!sheet.value) return
+  if (!sheet.value || !rowCount.value) return
   const point = {
     row: Math.max(0, Math.min(sheet.value.rowCount - 1, row)),
     col: Math.max(0, Math.min(sheet.value.columns.length - 1, col)),
@@ -171,18 +193,53 @@ function select(row, col, extend = false, scroll = true) {
   if (!extend) anchor.value = point
   if (!scroll || !grid.value) return
   const el = grid.value
-  const x = indexWidth + cellWidth * point.col, y = headerHeight + rowHeight * point.row
+  const position = shownRow(point.row)
+  if (position < 0) return
+  const { left: x, width } = columnLayout.value[point.col]
+  const y = headerHeight + rowHeight * position
   if (x < el.scrollLeft + indexWidth) el.scrollLeft = x - indexWidth
-  else if (x + cellWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = x + cellWidth - el.clientWidth
+  else if (x + width > el.scrollLeft + el.clientWidth) el.scrollLeft = x + width - el.clientWidth
   if (y < el.scrollTop + headerHeight) el.scrollTop = y - headerHeight
   else if (y + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = y + rowHeight - el.clientHeight
   measure()
 }
 function focusGrid() { nextTick(() => grid.value?.focus({ preventScroll: true })) }
+function resetProjection() {
+  projection.value = null
+  viewForm.value.filter = ''
+  viewForm.value.order = ''
+  select(selected.value.row, selected.value.col)
+}
+async function showView() {
+  if (viewBusy.value) return
+  viewBusy.value = true
+  editingError.value = ''
+  try {
+    if (!await flush()) throw new Error('请先处理未保存的改动。')
+    const { column, first, last, filter, order } = viewForm.value
+    const count = last - first + 1
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > sheet.value.rowCount || count < 1 || count > 10000) {
+      throw new Error('请选择表格内不超过 10,000 行的范围。')
+    }
+    const options = { start: first - 1, count, column, filter: filter.trim(), order }
+    const view = await props.source.viewRows(options)
+    projection.value = { ...view, options }
+    if (view.rows.length) select(view.rows.includes(selected.value.row) ? selected.value.row : view.rows[0], selected.value.col)
+    else if (grid.value) grid.value.scrollTop = 0
+  } catch (error) { editingError.value = error.message }
+  finally { viewBusy.value = false }
+}
+function moveRow(from, delta) {
+  return originalRow(Math.max(0, Math.min(rowCount.value - 1, shownRow(from) + delta)))
+}
 function jump(event) {
   const position = parseAddress(event.target.value)
   if (!position || position.row >= sheet.value.rowCount || position.col >= sheet.value.columns.length) {
     editingError.value = '请输入此表范围内的单元格地址。'
+    return
+  }
+  if (shownRow(position.row) < 0) {
+    editingError.value = '此行不在当前视图中。请清除筛选后跳转。'
     return
   }
   editingError.value = ''
@@ -239,6 +296,7 @@ function stage(after, before, record) {
 }
 async function locateMatch(match, revision) {
   if (state.value.revision !== revision) await refresh()
+  if (shownRow(match.row) < 0) resetProjection()
   select(match.row, match.col)
   focusGrid()
 }
@@ -259,24 +317,31 @@ async function replaceMatches(matches, revision) {
     after.push({ row, col, input: proposed })
   }
   stage(after, before, true)
+  if (shownRow(after[0].row) < 0) resetProjection()
   select(after[0].row, after[0].col)
   await queue.flush()
 }
-async function finishEdit(move = '') {
+function finishEdit(move = '') {
+  if (editCommit) return editCommit
   const cell = editor.value
   if (!cell || applying.value) return
-  if (await apply([{ ...cell }])) {
+  editCommit = apply([{ ...cell }]).then(saved => {
+    if (!saved) return
     editor.value = null
-    if (move === 'down') select(cell.row + 1, cell.col)
+    if (move === 'down') select(moveRow(cell.row, 1), cell.col)
     if (move === 'right') select(cell.row, cell.col + 1)
     if (move === 'left') select(cell.row, cell.col - 1)
     if (move) focusGrid()
-  }
+  }).finally(() => { editCommit = null })
+  return editCommit
 }
-async function finishBar() {
+function finishBar() {
+  if (editCommit) return editCommit
   if (!barFocused.value) return
   barFocused.value = false
-  if (bar.value !== raw(selected.value.row, selected.value.col)) await apply([{ ...selected.value, input: bar.value }])
+  if (bar.value === raw(selected.value.row, selected.value.col)) return
+  editCommit = apply([{ ...selected.value, input: bar.value }]).finally(() => { editCommit = null })
+  return editCommit
 }
 function editorKey(event) {
   if (event.isComposing) return
@@ -299,13 +364,13 @@ function selection(transform) {
   const result = []
   for (let row = top; row <= bottom; row++) {
     const items = []
-    for (let col = left; col <= right; col++) items.push(transform(row, col))
+    for (let col = left; col <= right; col++) items.push(transform(originalRow(row), col))
     result.push(items)
   }
   return result
 }
 function copy(event) {
-  if (editor.value || event.target !== grid.value) return
+  if (!rowCount.value || editor.value || event.target !== grid.value) return
   try {
     const matrix = selection((row, col) => {
       const value = raw(row, col)
@@ -318,17 +383,19 @@ function copy(event) {
   } catch (error) { editingError.value = error.message }
 }
 function paste(event) {
-  if (!editable.value || editor.value || event.target !== grid.value) return
+  if (!rowCount.value || !editable.value || editor.value || event.target !== grid.value) return
   event.preventDefault()
   try {
     const { top, left } = bounds.value
-    const edits = readClipboard(event.clipboardData).flatMap((line, y) =>
-      line.map((input, x) => ({ row: top + y, col: left + x, input })))
+    const matrix = readClipboard(event.clipboardData)
+    if (top + matrix.length > rowCount.value) throw new Error('粘贴范围超出当前视图。')
+    const edits = matrix.flatMap((line, y) =>
+      line.map((input, x) => ({ row: originalRow(top + y), col: left + x, input })))
     void apply(edits)
   } catch (error) { editingError.value = error.message }
 }
 function key(event) {
-  if (event.isComposing || event.target !== grid.value) return
+  if (!rowCount.value || event.isComposing || event.target !== grid.value) return
   const shortcut = event.key.toLowerCase()
   if (searchDialog.value && (event.ctrlKey || event.metaKey) && ['f', 'h'].includes(shortcut)) {
     event.preventDefault()
@@ -340,7 +407,7 @@ function key(event) {
   if (directions[event.key]) {
     event.preventDefault()
     const [y, x] = directions[event.key]
-    select(row + y, col + x, event.shiftKey)
+    select(moveRow(row, y), col + x, event.shiftKey)
   } else if (event.key === 'Tab') {
     const delta = event.shiftKey ? -1 : 1
     if (col + delta >= 0 && col + delta < sheet.value.columns.length) {
@@ -376,11 +443,25 @@ function beforeUnload(event) {
 function onOnline() { if (state.value.dirty) void queue?.retry() }
 function onFocus() { if (!state.value.dirty && sheet.value && !editor.value && !barFocused.value) void refresh() }
 async function flush() {
+  if (editCommit && await editCommit === false) return false
   if (editor.value) await finishEdit()
-  if (barFocused.value) await finishBar()
+  if (barFocused.value && await finishBar() === false) return false
   return !editor.value && !applying.value && (await queue?.flush() ?? true)
 }
-defineExpose({ flush, refresh })
+async function fillDown() {
+  if (!await flush()) return
+  try {
+    const { top, bottom } = bounds.value
+    if (bottom <= top) return
+    await apply(selection((row, col) => {
+      const input = raw(originalRow(top), col)
+      if (input === undefined) throw new Error('首行仍在加载。')
+      if (input.startsWith('=') && sheet.value.columns[col].kind !== 'text') throw new Error('向下填充仅支持文本和数值。')
+      return { row, col, input }
+    }).slice(1).flat())
+  } catch (error) { editingError.value = error.message }
+}
+defineExpose({ flush, refresh, exportView: () => projection.value?.options })
 
 watch(grid, element => { if (element) { observer?.observe(element); measure() } })
 watchEffect(() => { if (!barFocused.value) bar.value = raw(selected.value.row, selected.value.col) ?? '' })
@@ -403,17 +484,37 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="data-grid">
+  <div class="data-grid" :class="{ 'draft-grid': draft }">
     <p v-if="loading" role="status" class="table-message">正在加载表格…</p>
-    <div v-else-if="!sheet" class="table-message" role="alert">{{ readError }} <button @click="initialize">重新加载</button></div>
+    <div v-else-if="!sheet" class="table-message" role="alert">{{ readError }} <button type="button" @click="initialize">重新加载</button></div>
     <template v-else>
       <div class="grid-toolbar">
         <button type="button" :disabled="!undoStack.length || !editable" @click="undo()">撤销</button>
         <button type="button" :disabled="!redoStack.length || !editable" @click="undo(true)">重做</button>
         <button type="button" :disabled="!editable || !state.dirty || state.running || state.error?.status === 409" @click="queue.retry()">立即保存</button>
         <button v-if="source.search" type="button" @click="searchDialog.open(false)">查找</button>
-        <span class="grid-save-status" :class="{ warning: Boolean(state.error) }" role="status">{{ editable ? status : '只读' }}</span>
+        <button type="button" :aria-pressed="freeze" @click="freeze = !freeze">{{ freeze ? '取消冻结表头' : '冻结表头' }}</button>
+        <button type="button" :disabled="!editable || !rowCount || bounds.bottom <= bounds.top" @click="fillDown">向下填充</button>
+        <label class="grid-width">列宽
+          <select :value="widths[selected.col] || cellWidth" :aria-label="columnName(selected.col) + ' 列宽'" @change="widths[selected.col] = Number($event.target.value)">
+            <option :value="108">窄</option><option :value="cellWidth">标准</option><option :value="220">宽</option><option :value="320">加宽</option>
+          </select>
+        </label>
+        <span class="grid-save-status" :class="{ warning: Boolean(state.error) }" role="status">{{ editable ? (draft ? '报价草稿' : status) : '只读' }}</span>
       </div>
+      <details v-if="source.viewRows" class="grid-view">
+        <summary>筛选与排序</summary>
+        <div class="grid-view-options">
+          <label>按列<select v-model.number="viewForm.column"><option v-for="(column, col) in sheet.columns" :key="col" :value="col">{{ column.label }}</option></select></label>
+          <label>包含<input v-model="viewForm.filter" maxlength="160" /></label>
+          <label>顺序<select v-model="viewForm.order"><option value="">原顺序</option><option value="asc">升序</option><option value="desc">降序</option></select></label>
+          <label>起始行<input v-model.number="viewForm.first" type="number" min="1" :max="sheet.rowCount" /></label>
+          <label>结束行<input v-model.number="viewForm.last" type="number" min="1" :max="sheet.rowCount" /></label>
+          <button type="button" :disabled="viewBusy" @click="showView">应用视图</button>
+          <button v-if="projection" type="button" :disabled="viewBusy" @click="resetProjection">清除视图</button>
+        </div>
+        <p v-if="projection && projection.revision !== state.revision" role="status">表格有改动，可重新应用视图刷新顺序和结果。</p>
+      </details>
       <div v-if="state.error || readError || editingError || storageError" class="grid-notices" role="alert">
         <span v-if="state.error">{{ state.error.status === 409 ? '检测到其他更新。你的编辑仍在当前标签页。' : state.error.message }}</span>
         <span v-if="readError">{{ readError }}</span><span v-if="editingError">{{ editingError }}</span>
@@ -425,27 +526,27 @@ onBeforeUnmount(() => {
       <div class="grid-formula">
         <input class="grid-address" aria-label="转到单元格" :value="address" @keydown.enter.prevent="jump" />
         <span class="grid-fx" aria-hidden="true">ƒx</span>
-        <textarea v-autogrow v-model="bar" rows="1" aria-label="单元格内容" :readonly="!editable"
+        <textarea v-autogrow v-model="bar" rows="1" aria-label="单元格内容" :readonly="!editable || !rowCount"
           @focus="barFocused = true" @blur="finishBar" @keydown.enter.exact.prevent="finishBar(); focusGrid()" />
       </div>
       <div ref="grid" role="grid" tabindex="0" class="grid-scroll" :aria-label="sheet.name"
-        :aria-rowcount="sheet.rowCount + 1" :aria-colcount="sheet.columns.length + 1" :aria-activedescendant="activeID"
+        :aria-rowcount="rowCount + 1" :aria-colcount="sheet.columns.length + 1" :aria-activedescendant="activeID"
         @scroll.passive="measure" @keydown="key" @copy="copy" @paste="paste">
         <div class="grid-canvas" :style="canvas">
-          <div class="grid-head" role="row" aria-rowindex="1">
+          <div class="grid-head" :class="{ 'grid-head-scroll': !freeze }" role="row" aria-rowindex="1">
             <div class="grid-corner" role="columnheader" aria-colindex="1">#</div>
             <div v-for="col in columns" :key="col" class="grid-column" role="columnheader" :aria-colindex="col + 2"
-              :style="{ left: indexWidth + col * cellWidth + 'px' }" :title="sheet.columns[col].label">
+              :style="cellStyle(col)" :title="sheet.columns[col].label">
               <span>{{ columnName(col) }}</span>{{ sheet.columns[col].label }}
             </div>
           </div>
-          <div v-for="row in rows" :key="row" class="grid-row" role="row" :aria-rowindex="row + 2"
-            :style="{ top: headerHeight + row * rowHeight + 'px' }">
+          <div v-for="{ row, position } in rows" :key="row" class="grid-row" role="row" :aria-rowindex="position + 2"
+            :style="{ top: headerHeight + position * rowHeight + 'px' }">
             <div class="grid-index" role="rowheader" aria-colindex="1">{{ row + 1 }}</div>
             <div v-for="col in columns" :id="domID(row, col)" :key="col" class="grid-cell" role="gridcell"
               :aria-label="columnName(col) + (row + 1)" :aria-colindex="col + 2" :aria-selected="inRange(row, col)"
               :class="{ selected: inRange(row, col), active: row === selected.row && col === selected.col }"
-              :style="{ left: indexWidth + col * cellWidth + 'px' }"
+              :style="cellStyle(col)"
               @pointerdown="clickCell($event, row, col)" @pointerenter="$event.buttons === 1 && !editor && select(row, col, true, false)"
               @dblclick="beginEdit(row, col)">
               <textarea v-if="editor?.row === row && editor?.col === col" :ref="element => { if (element) editorElement = element }"
@@ -455,7 +556,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <div class="grid-footer"><span>{{ sheet.rowCount.toLocaleString() }} 行 · {{ sheet.columns.length }} 列</span>
+      <div class="grid-footer"><span>{{ rowCount.toLocaleString() }} 行 · {{ sheet.columns.length }} 列</span>
+        <span v-if="!rowCount">当前视图无匹配行</span>
         <span>双击编辑 · Shift 扩选 · 支持从 Excel 粘贴</span></div>
       <GridSearch v-if="source.search" ref="searchDialog" :search="source.search" :prepare="flush" :replace="replaceMatches"
         :can-edit="editable" @locate="locateMatch" />

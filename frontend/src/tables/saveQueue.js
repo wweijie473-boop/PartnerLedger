@@ -1,4 +1,5 @@
 import { keyFor, MAX_CHANGES } from './cells.js'
+import { newRequestId } from '../requestId.js'
 
 export function createSaveQueue({ revision, save, recover, onChange, onSaved, delay = 450 }) {
   let version = revision, observed = revision
@@ -52,7 +53,7 @@ export function createSaveQueue({ revision, save, recover, onChange, onSaved, de
     if (error || stopped || !dirty()) return !dirty()
     running = (async () => {
       while (!stopped && dirty() && !error) {
-        batch ??= { requestId: crypto.randomUUID(), revision: version, cells: takeGroup() }
+        batch ??= { requestId: newRequestId(), revision: version, cells: takeGroup() }
         notify()
         try {
           const result = await save(batch)

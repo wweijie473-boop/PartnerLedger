@@ -41,6 +41,10 @@
 .studio-dialog { background: var(--ui-surface); box-shadow: var(--ui-shadow-dialog); }
 .studio-page button, .studio-page input, .studio-page select { min-height: 40px; }
 .studio-page input[type=checkbox] { min-height: auto; }
+.studio-dialog input[type=checkbox] { width: auto; }
+.csv-preview { display: block; overflow: auto; }
+.csv-preview table { border-collapse: collapse; font-size: .85rem; }
+.csv-preview :is(th, td) { border: 1px solid var(--ui-border); padding: .35rem .55rem; min-width: 5rem; max-width: 12rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 @media(max-width:540px) {
   .studio-page button, .studio-page input, .studio-page select { min-height:44px; }
   .studio-page input, .studio-page select { font-size:16px; }

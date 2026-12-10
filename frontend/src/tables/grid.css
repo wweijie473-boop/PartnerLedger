@@ -34,6 +34,18 @@
 .grid-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--grid-accent) }
 .grid-canvas { position: relative; background: var(--ui-surface) }
 .grid-head { position: sticky; top: 0; z-index: 4; height: 40px; background: var(--grid-head) }
+.grid-head-scroll { position: relative; }
+.grid-toolbar { flex-wrap: wrap; }
+.grid-width { display: inline-flex; align-items: center; gap: .35rem; }
+.grid-view { padding: .45rem .65rem; border-bottom: 1px solid var(--grid-line); }
+.grid-view summary { cursor: pointer; }
+.grid-view-options { display: flex; align-items: end; gap: .55rem; flex-wrap: wrap; margin-block-start: .45rem; }
+.grid-view-options label { display: grid; min-width: 0; gap: .2rem; font-size: .875rem; }
+.grid-view :is(input, select, button), .grid-width select { border: 1px solid var(--grid-line); background: var(--ui-surface); color: var(--ui-ink); min-height: 32px; border-radius: 4px; padding-inline: .4rem; }
+.grid-view-options input[type="number"] { width: 6.5rem; }
+.grid-view-options input:not([type="number"]) { max-width: 12rem; }
+.grid-view p { margin: .4rem 0 0; color: var(--ui-ink-muted); font-size: .8rem; }
+.data-grid.draft-grid .grid-scroll { height: 240px; }
 .grid-row { position: absolute; width: 100%; height: 32px }
 .grid-corner, .grid-index { position: sticky; left: 0; z-index: 2; width: 54px; padding-inline: .45rem; display: grid; place-items: center; border-inline-end: 1px solid var(--grid-line); background: var(--grid-head); color: var(--ui-ink-muted); font-size: .75rem; height: 100%; border-bottom: 1px solid var(--grid-line) }
 .grid-column, .grid-cell { position: absolute; width: 148px; height: 100%; top: 0; padding: .32rem .55rem; white-space: nowrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; border-inline-end: 1px solid var(--grid-line); border-bottom: 1px solid var(--grid-line) }

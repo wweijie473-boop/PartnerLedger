@@ -33,6 +33,19 @@ func (s server) registerSheets(group *gin.RouterGroup) {
 		sheetResult(c, http.StatusOK, sheet, err)
 	})
 	group.GET("/:id/window", s.readSheetWindow)
+	group.POST("/import", func(c *gin.Context) {
+		var input struct {
+			RequestID string `json:"requestId"`
+			tables.Settings
+			Records [][]string `json:"records"`
+		}
+		if !decodeSheetLimit(c, &input, 8<<20) {
+			return
+		}
+		sheet, err := s.tables.Import(c.Request.Context(), principal(c), input.RequestID, input.Settings, input.Records)
+		sheetResult(c, http.StatusCreated, sheet, err)
+	})
+	group.GET("/:id/view", s.readSheetView)
 	group.POST("/:id/search", func(c *gin.Context) {
 		var input tables.SearchInput
 		if !decodeSheet(c, &input) {
@@ -67,14 +80,12 @@ func (s server) readSheetWindow(c *gin.Context) {
 }
 
 func (s server) exportSheet(c *gin.Context) {
-	start, startErr := strconv.Atoi(c.DefaultQuery("start", "0"))
-	count, countErr := strconv.Atoi(c.DefaultQuery("count", "10000"))
-	if startErr != nil || countErr != nil {
-		sheetResult(c, 0, nil, tables.ErrInvalid)
+	options, ok := sheetViewOptions(c)
+	if !ok {
 		return
 	}
 	var buffer bytes.Buffer
-	if err := s.tables.ExportCSV(c.Request.Context(), principal(c), c.Param("id"), start, count, &buffer); err != nil {
+	if err := s.tables.ExportCSVRange(c.Request.Context(), principal(c), c.Param("id"), options, c.Query("exact") == "1", c.Query("view") == "1", &buffer); err != nil {
 		sheetResult(c, 0, nil, err)
 		return
 	}
@@ -83,8 +94,32 @@ func (s server) exportSheet(c *gin.Context) {
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", buffer.Bytes())
 }
 
+func (s server) readSheetView(c *gin.Context) {
+	options, ok := sheetViewOptions(c)
+	if !ok {
+		return
+	}
+	result, err := s.tables.ViewRows(c.Request.Context(), principal(c), c.Param("id"), options)
+	sheetResult(c, http.StatusOK, result, err)
+}
+
+func sheetViewOptions(c *gin.Context) (tables.ViewOptions, bool) {
+	start, startErr := strconv.Atoi(c.DefaultQuery("start", "0"))
+	count, countErr := strconv.Atoi(c.DefaultQuery("count", "10000"))
+	column, columnErr := strconv.Atoi(c.DefaultQuery("column", "0"))
+	if startErr != nil || countErr != nil || columnErr != nil {
+		sheetResult(c, 0, nil, tables.ErrInvalid)
+		return tables.ViewOptions{}, false
+	}
+	return tables.ViewOptions{Start: start, Count: count, Column: column, Filter: c.Query("filter"), Order: c.Query("order")}, true
+}
+
 func decodeSheet(c *gin.Context, input any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 384<<10))
+	return decodeSheetLimit(c, input, 384<<10)
+}
+
+func decodeSheetLimit(c *gin.Context, input any, maxBytes int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(input)
 	if err == nil {

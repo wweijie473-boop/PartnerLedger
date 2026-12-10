@@ -14,6 +14,11 @@ import (
 const MaxExportRows = 10000
 
 func (s Service) ExportCSV(ctx context.Context, actor data.User, id string, start int, count int, out io.Writer) error {
+	return s.ExportCSVRange(ctx, actor, id, ViewOptions{Start: start, Count: count}, false, false, out)
+}
+
+func (s Service) ExportCSVRange(ctx context.Context, actor data.User, id string, options ViewOptions, exact, projected bool, out io.Writer) error {
+	start, count := options.Start, options.Count
 	if start < 0 || start >= MaxRows || count < 1 || count > MaxExportRows {
 		return ErrInvalid
 	}
@@ -31,6 +36,21 @@ func (s Service) ExportCSV(ctx context.Context, actor data.User, id string, star
 	sheet, err := fetch(ctx, tx, actor, id, "")
 	if err != nil {
 		return err
+	}
+	var order []int
+	if projected {
+		order, err = viewRows(ctx, tx, sheet, options)
+		if err != nil {
+			return err
+		}
+	} else if exact {
+		if start+count > sheet.RowCount {
+			return ErrInvalid
+		}
+		order = make([]int, count)
+		for i := range order {
+			order[i] = start + i
+		}
 	}
 	var bytes int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(OCTET_LENGTH(input)),0) FROM pl_sheet_cells
@@ -56,6 +76,39 @@ func (s Service) ExportCSV(ctx context.Context, actor data.User, id string, star
 	}
 	if err := csvOut.Write(record); err != nil {
 		return err
+	}
+	if exact || projected {
+		positions := make(map[int]int, len(order))
+		for i, row := range order {
+			positions[row] = i
+		}
+		matrix := make([][]Cell, len(order))
+		for rows.Next() {
+			var cell Cell
+			if err := rows.Scan(&cell.Row, &cell.Col, &cell.Input); err != nil {
+				return err
+			}
+			if i, ok := positions[cell.Row]; ok {
+				matrix[i] = append(matrix[i], cell)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, cells := range matrix {
+			clear(record)
+			for _, cell := range cells {
+				record[cell.Col] = safeCSV(cell.Input)
+			}
+			if err := csvOut.Write(record); err != nil {
+				return err
+			}
+		}
+		csvOut.Flush()
+		if err := csvOut.Error(); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	clear(record)
 	row := start

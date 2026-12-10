@@ -18,6 +18,10 @@ go run ./cmd/partnerledger serve
 - 编辑完成约 450 毫秒后尝试保存。在同一标签页刷新时，未同步的已提交单元格可从恢复草稿继续。出现版本冲突时，可刷新并显式重放自己的改动，或丢弃草稿。
 - 通用与数值列支持同表 A1 引用、四则运算、括号以及 SUM、AVERAGE、MIN、MAX、COUNT。支持每个范围最多 256 格的计算。公式保留输入原文，页面显示计算结果。
 - 表所有者可加行、追加列、重命名表和列，选择仅自己、组织内只读或组织内可编辑。CSV 可以用下载按钮导出。浏览器表格复制时保留本应用内部的公式，外部纯文本和 CSV 中可能触发公式执行的内容会被转为文本。
+- 「导入 CSV」预览数据，按需选用首行作为表头和调整列类型，再一次性新建表格。支持 UTF-8，单个文件和解析后的提交内容各限 850 KiB，最多 10,000 行、128 列和 50,000 格。默认纯文本，可保留编号中的前导零。
+- 表头默认冻结，可切换。选中单元格可调整所在列的显示宽度，扩选多行可将首行的文本和数值向下填充。
+- 「筛选与排序」在指定范围内按单列查找和排序，单次最多 10,000 行。编辑仍指向原行号，公式引用保持原坐标。筛选依据单元格原始输入。导出可以指定起止行，或按当前视图的筛选和排序条件下载。
+- 代理商在项目「发送对客报价」时可以用同一个表格编辑三列草稿，也可以粘贴 Excel 或导入三列 CSV。发送时按原流程发布独立报价版本，由客户确认，随后下单锁定报价版本。
 
 ## 业务页面嵌入
 
@@ -60,6 +64,9 @@ const source = createTableRepository(props.request).source(props.sheetId)
 | `POST /{id}/search` | 全表查找。传 `text` 和可选 `matchCase`、`wholeCell`、`includeFormulas`、`replacement`。返回 `revision`、`matches`、已扫描格数 `scanned` 和 `nextCursor`。翻页带回 `after=nextCursor` 和原 `revision`。 |
 | `POST /{id}/changes` | 写入最多 250 个坐标。空字符串清除单元格。所有者可以在同一请求中传完整 `settings` 更新元数据。 |
 | `GET /{id}/csv?start=0&count=10000` | 按行范围导出 CSV，每次最多 10,000 行或 8 MiB 原始单元格内容。 |
+| `POST /import` | 以创建请求的字段及 `records`（二维字符串数组）原子导入新表。`data.index` 为从零开始的无效单元格索引。 |
+| `GET /{id}/view?start=0&count=500&column=0&filter=待办&order=asc` | 按指定范围和列获取原始行号列表及其版本。`start` 和 `column` 从零开始，`order` 可为 `asc`、`desc` 或空。 |
+| `GET /{id}/csv?start=0&count=20&exact=1` | 导出精确行范围，保留空行。传 `view=1` 时使用与视图接口相同的筛选和排序参数。 |
 
 ```json
 {

@@ -405,7 +405,7 @@ onUnmounted(() => {
         </div>
       </section>
     </template>
-    <ElDialog :model-value="!!(dialog || pending)" :title="title" width="min(94vw, 610px)" :close-on-click-modal="false" :close-on-press-escape="!busy && !pending && !contextLoading" :show-close="!busy && !pending && !contextLoading" @update:model-value="value => { if (!value) closeDialog() }">
+    <ElDialog :model-value="!!(dialog || pending)" :title="title" :width="dialog === 'salesQuote' ? 'min(94vw, 820px)' : 'min(94vw, 610px)'" :close-on-click-modal="false" :close-on-press-escape="!busy && !pending && !contextLoading" :show-close="!busy && !pending && !contextLoading" @update:model-value="value => { if (!value) closeDialog() }">
       <div v-if="pending"><p role="status">{{ formError || '已保留本次办理内容，请先核对项目最新状态。' }}</p>
         <p v-if="pendingStatus">最新进度 {{ pendingStatus.stageLabel }} · 版本 {{ pendingStatus.revision }}</p>
         <p v-if="pending.kind === 'create'">用原请求可以取得已保存的结果。</p>

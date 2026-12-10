@@ -3,6 +3,8 @@ import { computed, reactive, ref } from 'vue'
 import { UiButton, UiField } from '../ui/index.js'
 import { actionLabels } from './domain.js'
 import { formatCents, lineCents, quoteCents } from './quoteMoney.js'
+import QuoteDraftGrid from './QuoteDraftGrid.vue'
+import { validateQuoteDraft } from './quoteDraft.js'
 
 const props = defineProps({
   action: { type: String, required: true },
@@ -15,6 +17,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['submit', 'cancel'])
 const quoteAction = ['channelQuote', 'salesQuote'].includes(props.action)
+const salesDraft = props.action === 'salesQuote'
+const salesGrid = ref(null), draftError = ref(''), preparing = ref(false)
 const quotes = props.action === 'channelQuote' ? props.project?.channelQuotes : props.project?.salesQuotes
 const lastQuote = [...(quotes ?? [])].sort((left, right) => right.version - left.version)[0]
 const future = new Date()
@@ -26,7 +30,7 @@ const form = reactive({
   product: prepared?.productId || props.project?.product ||
     (props.products.some(item => item.id === props.project?.preferredProduct) ? props.project.preferredProduct : ''), note: '', validUntil: toDate(future),
   deliveryDays: quoteAction && lastQuote ? lastQuote.deliveryDays : 15,
-  lines: quoteAction && lastQuote ? lastQuote.lines.map(line => ({ ...line })) : [{ label: '软件用户授权', quantity: 1, unitPrice: '' }],
+  lines: quoteAction && lastQuote ? lastQuote.lines.map(line => ({ ...line })) : salesDraft ? [] : [{ label: '软件用户授权', quantity: 1, unitPrice: '' }],
 })
 const today = toDate(new Date())
 const approved = ref(false)
@@ -43,7 +47,7 @@ const notes = {
   accept: ['验收意见（选填）', '记录验收结果或补充说明。'],
 }
 const noteSpec = computed(() => notes[props.action])
-const amount = computed(() => form.lines.reduce((sum, line) => sum + lineCents(line), 0n))
+const amount = computed(() => form.lines.reduce((sum, line) => sum + (line ? lineCents(line) : 0n), 0n))
 const submitText = computed(() => ({
   create: props.role === 'customer' ? '提交需求' : '建立客户项目', submitInquiry: '确认并提交询价',
   channelQuote: '发布渠道报价', salesQuote: '发送对客报价', confirmSales: '确认此版本报价',
@@ -63,8 +67,9 @@ function applyFields() {
   helpers.value = null
   approved.value = false
 }
-function submit() {
-  if (props.busy) return
+async function submit() {
+  if (props.busy || preparing.value) return
+  draftError.value = ''
   let payload
   if (props.action === 'create') {
     payload = { title: form.title.trim(), requirement: form.requirement.trim(), ...(form.dueDate && { dueDate: form.dueDate }), ...(form.customerName.trim() && { customerName: form.customerName.trim() }) }
@@ -72,7 +77,18 @@ function submit() {
     if (!approved.value) return
     payload = { summary: form.summary.trim(), product: form.product }
   } else if (quoteAction) {
-    payload = { lines: form.lines.map(line => ({ label: line.label.trim(), quantity: Number(line.quantity), unitPrice: Number(line.unitPrice) })), validUntil: form.validUntil, deliveryDays: Number(form.deliveryDays), note: form.note.trim() }
+    let lines
+    if (salesDraft) {
+      preparing.value = true
+      try {
+        if (!await salesGrid.value.flush()) throw new Error('请先完成报价表中的编辑或导入。')
+        lines = validateQuoteDraft(form.lines)
+      } catch (failure) { draftError.value = failure.message; return }
+      finally { preparing.value = false }
+    } else {
+      lines = form.lines.map(line => ({ label: line.label.trim(), quantity: Number(line.quantity), unitPrice: Number(line.unitPrice) }))
+    }
+    payload = { lines, validUntil: form.validUntil, deliveryDays: Number(form.deliveryDays), note: form.note.trim() }
   } else if (props.action === 'confirmSales' || props.action === 'placeOrder') {
     payload = { quoteId: lastQuote?.id }
   } else payload = noteSpec.value ? { note: form.note.trim() } : {}
@@ -105,7 +121,11 @@ function submit() {
     </template>
     <template v-else-if="quoteAction">
       <p class="ch-callout">{{ action === 'channelQuote' ? '此报价只发送给代理商。' : '此报价将发给客户，请独立填写销售单价与对客服务内容。' }}{{ lastQuote ? ' 发布后将保留旧版记录。' : '' }}</p>
-      <fieldset class="ch-line-set"><legend>报价明细 · 人民币</legend>
+      <fieldset v-if="salesDraft" class="ch-line-set"><legend>报价明细 · 人民币</legend>
+        <QuoteDraftGrid ref="salesGrid" v-model="form.lines" :project-id="project?.id" :busy="busy" />
+        <div class="ch-line-foot"><strong>合计 {{ formatCents(amount) }}</strong></div>
+      </fieldset>
+      <fieldset v-else class="ch-line-set"><legend>报价明细 · 人民币</legend>
         <div v-for="(line, index) in form.lines" :key="index" class="ch-quote-row">
           <label>项目 {{ index + 1 }}<input v-model="line.label" required maxlength="100" placeholder="授权或服务项" /></label>
           <label>数量<input v-model="line.quantity" required type="number" min="1" max="1000000" step="1" /></label>
@@ -126,7 +146,7 @@ function submit() {
     </template>
     <UiField v-else-if="noteSpec" :label="noteSpec[0]" :required="action !== 'accept'" v-slot="{ control }"><textarea v-autogrow v-bind="control" v-model="form.note" :required="action !== 'accept'" :placeholder="noteSpec[1]" maxlength="2000" rows="4" /></UiField>
     <p v-else-if="action === 'withdrawInquiry'" class="ch-callout">撤回后厂商不能继续处理这笔询价。你可以核对内容并重新提交。</p>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <div class="modal-actions"><UiButton :disabled="busy" @click="$emit('cancel')">取消</UiButton><UiButton type="submit" variant="primary" :loading="busy">{{ submitText }}</UiButton></div>
+    <p v-if="draftError || error" class="form-error" role="alert">{{ draftError || error }}</p>
+    <div class="modal-actions"><UiButton :disabled="busy || preparing" @click="$emit('cancel')">取消</UiButton><UiButton type="submit" variant="primary" :loading="busy || preparing">{{ submitText }}</UiButton></div>
   </form>
 </template>

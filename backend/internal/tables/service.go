@@ -208,6 +208,33 @@ func (s Service) List(ctx context.Context, actor data.User, after string) (Page,
 }
 
 func (s Service) Create(ctx context.Context, actor data.User, requestID string, cfg Settings) (Sheet, error) {
+	return s.create(ctx, actor, requestID, cfg, nil)
+}
+
+func (s Service) Import(ctx context.Context, actor data.User, requestID string, cfg Settings, records [][]string) (Sheet, error) {
+	if len(records) == 0 || len(records) > 10000 || len(records) > cfg.RowCount ||
+		len(cfg.Columns) == 0 || len(cfg.Columns) > MaxColumns || len(records)*len(cfg.Columns) > 50000 {
+		return Sheet{}, ErrInvalid
+	}
+	cells := make([]Cell, 0)
+	for row, values := range records {
+		if len(values) != len(cfg.Columns) {
+			return Sheet{}, CellError{Index: row * len(cfg.Columns)}
+		}
+		for col, input := range values {
+			kind := cfg.Columns[col].Kind
+			if !validInput(kind, input) || kind != "text" && strings.HasPrefix(input, "=") {
+				return Sheet{}, CellError{Index: row*len(cfg.Columns) + col}
+			}
+			if input != "" {
+				cells = append(cells, Cell{Row: row, Col: col, Input: input})
+			}
+		}
+	}
+	return s.create(ctx, actor, requestID, cfg, cells)
+}
+
+func (s Service) create(ctx context.Context, actor data.User, requestID string, cfg Settings, cells []Cell) (Sheet, error) {
 	if !uuidPattern.MatchString(requestID) || !validSettings(&cfg) {
 		return Sheet{}, ErrInvalid
 	}
@@ -215,7 +242,14 @@ func (s Service) Create(ctx context.Context, actor data.User, requestID string, 
 	if err != nil {
 		return Sheet{}, err
 	}
-	hash, err := digest(cfg)
+	var dataToHash any = cfg
+	if cells != nil {
+		dataToHash = struct {
+			Settings Settings
+			Cells    []Cell
+		}{cfg, cells}
+	}
+	hash, err := digest(dataToHash)
 	if err != nil {
 		return Sheet{}, err
 	}
@@ -223,23 +257,41 @@ func (s Service) Create(ctx context.Context, actor data.User, requestID string, 
 	if err != nil {
 		return Sheet{}, err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO pl_sheet_documents
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Sheet{}, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO pl_sheet_documents
 		(id, organization_id, owner_id, name, visibility, row_count, columns_json, revision, create_request, create_hash, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, UTC_TIMESTAMP(6))`,
 		id, actor.OrganizationID, actor.ID, cfg.Name, cfg.Visibility, cfg.RowCount, columns, requestID, hash)
 	var duplicate *mysql.MySQLError
 	if errors.As(err, &duplicate) && duplicate.Number == 1062 {
 		var old string
-		err = s.db.QueryRowContext(ctx, "SELECT id, create_hash FROM pl_sheet_documents WHERE organization_id=? AND owner_id=? AND create_request=?",
+		err = tx.QueryRowContext(ctx, "SELECT id, create_hash FROM pl_sheet_documents WHERE organization_id=? AND owner_id=? AND create_request=? FOR SHARE",
 			actor.OrganizationID, actor.ID, requestID).Scan(&id, &old)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && old != hash {
 			return Sheet{}, ErrIdempotency
 		}
+		if err != nil {
+			return Sheet{}, err
+		}
+		return fetch(ctx, tx, actor, id, "")
 	}
 	if err != nil {
 		return Sheet{}, err
 	}
-	return s.Get(ctx, actor, id)
+	for start := 0; start < len(cells); start += MaxChanges {
+		if err := applyCells(ctx, tx, id, cells[start:min(start+MaxChanges, len(cells))]); err != nil {
+			return Sheet{}, err
+		}
+	}
+	sheet, err := fetch(ctx, tx, actor, id, "")
+	if err != nil {
+		return Sheet{}, err
+	}
+	return sheet, tx.Commit()
 }
 
 func newID() (string, error) {

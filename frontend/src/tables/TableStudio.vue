@@ -2,11 +2,13 @@
 import { computed, markRaw, onMounted, ref, shallowRef } from 'vue'
 import { accountDisplayName } from '../displayNames.js'
 import { requestApi } from '../api.js'
+import { newRequestId } from '../requestId.js'
 import { vPageFade } from '../ui/pageFade.js'
 import { accountPath, currentSession, saveSession, sessionFromCredentials } from '../auth-session.js'
 import { columnName, MAX_COLS, MAX_ROWS } from './cells.js'
 import DataGrid from './DataGrid.vue'
 import { createTableRepository } from './httpSource.js'
+import { checkCSVCells, CSV_MAX_BYTES, prepareCSV, readCSV } from './csv.js'
 import './studio.css'
 
 const user = ref(null), sheets = shallowRef([]), nextCursor = ref(null)
@@ -14,6 +16,7 @@ const selected = shallowRef(null), source = shallowRef(null), grid = ref(null)
 const username = ref(''), password = ref(''), busy = ref(false), initializing = ref(true)
 const error = ref(''), dialogError = ref(''), dialog = ref(null), editing = ref(null)
 const submitBusy = ref(false)
+const readingCSV = ref(false)
 let previousSubmission
 
 const labels = { private: '仅自己', org_read: '组织内可查看', org_edit: '组织内可编辑' }
@@ -111,6 +114,10 @@ async function openDialog(mode) {
   error.value = ''
   if (mode === 'create') {
     editing.value = { mode, name: '', rowCount: 1000, visibility: 'private', columns: defaultColumns(), originalWidth: 0, minRows: 1 }
+  } else if (mode === 'import') {
+    editing.value = { mode, name: '', visibility: 'private', matrix: null, records: [], columns: [], hasHeader: true, originalWidth: 0 }
+  } else if (mode === 'export') {
+    editing.value = { mode, first: 1, last: Math.min(selected.value.rowCount, 10000), view: grid.value.exportView() }
   } else {
     if (!await grid.value.flush()) { error.value = '请先处理当前表格的未保存改动。'; return }
     try {
@@ -126,18 +133,58 @@ function addColumn() {
   if (editing.value.columns.length < MAX_COLS) editing.value.columns.push({ label: '字段 ' + columnName(editing.value.columns.length), kind: 'auto' })
 }
 function closeDialog() { if (!submitBusy.value) dialog.value.close() }
+function prepareImport(form) {
+  dialogError.value = ''
+  try { Object.assign(form, prepareCSV(form.matrix, form.hasHeader)) }
+  catch (failure) {
+    form.records = []
+    form.columns = []
+    dialogError.value = failure.message
+  }
+}
+async function chooseCSV(event) {
+  const file = event.target.files[0]
+  if (!file) return
+  const form = editing.value
+  readingCSV.value = true
+  form.records = []
+  form.matrix = null
+  form.columns = []
+  dialogError.value = ''
+  try {
+    const matrix = await readCSV(file)
+    if (editing.value !== form) return
+    form.matrix = matrix
+    form.name ||= file.name.replace(/\.csv$/i, '').slice(0, 120)
+    prepareImport(form)
+  } catch (failure) {
+    if (editing.value === form) dialogError.value = failure.message
+  } finally { readingCSV.value = false }
+}
 async function submitSettings() {
+  if (submitBusy.value) return
   const form = editing.value
   const settings = { name: form.name.trim(), rowCount: form.rowCount, visibility: form.visibility,
     columns: form.columns.map(column => ({ label: column.label.trim(), kind: column.kind })) }
+  if (form.mode === 'import') {
+    if (readingCSV.value || !form.records.length) return
+    const failure = checkCSVCells(form.records, settings.columns, form.hasHeader ? 2 : 1)
+    if (failure) { dialogError.value = failure; return }
+    Object.assign(settings, { rowCount: form.records.length, records: form.records })
+  }
   const key = JSON.stringify(settings)
-  if (previousSubmission?.key !== key) previousSubmission = { key, id: crypto.randomUUID() }
+  if (form.mode === 'import' && new TextEncoder().encode(key).length + 100 > CSV_MAX_BYTES) {
+    dialogError.value = '解析后的数据超过 850 KiB，请拆分 CSV 后重试。'
+    return
+  }
+  if (previousSubmission?.key !== key) previousSubmission = { key, id: newRequestId() }
   submitBusy.value = true
   dialogError.value = ''
   try {
-    if (form.mode === 'create') {
+    if (form.mode === 'create' || form.mode === 'import') {
       if (grid.value && !await grid.value.flush()) throw new Error('请先处理当前表格的未保存改动。')
-      const result = await repository.create({ requestId: previousSubmission.id, ...settings })
+      const write = form.mode === 'import' ? repository.importCSV : repository.create
+      const result = await write({ requestId: previousSubmission.id, ...settings })
       if (!sheets.value.some(item => item.id === result.id)) sheets.value = [result, ...sheets.value]
       openSheet(result)
     } else {
@@ -149,9 +196,14 @@ async function submitSettings() {
   finally { submitBusy.value = false }
 }
 async function exportSheet() {
-  busy.value = true
-  error.value = ''
+  if (submitBusy.value) return
+  submitBusy.value = true
+  dialogError.value = ''
   try {
+    const { first, last, view, useView } = editing.value
+    const count = last - first + 1
+    if (!useView && (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 ||
+        last > selected.value.rowCount || count < 1 || count > 10000)) throw new Error('请选择表格内不超过 10,000 行的范围。')
     if (!await grid.value.flush()) throw new Error('请先保存改动。')
     const active = currentSession()
     if (!active) {
@@ -159,7 +211,8 @@ async function exportSheet() {
       throw new Error('登录已失效，请重新登录。')
     }
     const filename = selected.value.name
-    const response = await fetch(source.value.exportURL, {
+    const params = new URLSearchParams(useView ? { ...view, view: '1' } : { start: first - 1, count, exact: '1' })
+    const response = await fetch(source.value.exportURL + '?' + params, {
       headers: { Authorization: 'Bearer ' + active.token, Accept: 'text/csv' },
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000),
     })
@@ -172,8 +225,9 @@ async function exportSheet() {
     download.download = filename.replace(/[\\/]/g, '-') + '.csv'
     download.click()
     setTimeout(() => URL.revokeObjectURL(href), 1000)
-  } catch (failure) { error.value = failure.message }
-  finally { busy.value = false }
+    dialog.value.close()
+  } catch (failure) { dialogError.value = failure.message }
+  finally { submitBusy.value = false }
 }
 
 onMounted(async () => {
@@ -211,6 +265,7 @@ onMounted(async () => {
       <aside class="studio-list">
         <h2>我的表格与共享表格</h2>
         <button type="button" class="studio-primary" :disabled="busy" @click="openDialog('create')">新建表格</button>
+        <button type="button" :disabled="busy" @click="openDialog('import')">导入 CSV</button>
         <nav v-if="sheets.length" aria-label="表格列表">
           <button v-for="item in sheets" :key="item.id" type="button" :title="item.name" :disabled="busy"
             :aria-current="selected?.id === item.id ? 'true' : undefined" @click="pick(item)">{{ item.name }}</button>
@@ -223,7 +278,7 @@ onMounted(async () => {
           <div class="studio-title"><div><h1>{{ selected.name }}</h1><p>{{ labels[selected.visibility] }}</p></div>
             <div class="studio-actions">
               <button type="button" v-if="selected.isOwner" :disabled="busy" @click="openDialog('settings')">表格设置</button>
-              <button type="button" :disabled="busy" title="导出前 10,000 行内有数据的区域" @click="exportSheet">导出 CSV</button>
+              <button type="button" :disabled="busy" @click="openDialog('export')">导出 CSV</button>
             </div>
           </div>
           <DataGrid :key="selected.id" ref="grid" :source="source" :recovery-key="recoveryKey" @metadata="metadata" />
@@ -232,11 +287,38 @@ onMounted(async () => {
       </article>
     </main>
     <dialog ref="dialog" class="studio-dialog" @cancel.prevent="closeDialog">
-      <form v-if="editing" class="studio-form" @submit.prevent="submitSettings">
-        <h2>{{ editing.mode === 'create' ? '新建表格' : '表格设置' }}</h2>
+      <form v-if="editing?.mode === 'export'" class="studio-form" @submit.prevent="exportSheet">
+        <h2>导出 CSV</h2>
+        <label v-if="editing.view"><span><input v-model="editing.useView" type="checkbox" /> 导出当前筛选与排序结果</span></label>
+        <template v-if="!editing.useView">
+          <label>起始行<input v-model.number="editing.first" type="number" min="1" :max="selected.rowCount" required /></label>
+          <label>结束行<input v-model.number="editing.last" type="number" min="1" :max="selected.rowCount" required /></label>
+        </template>
+        <p>行号从 1 开始，每次最多导出 10,000 行。</p>
+        <p v-if="dialogError" role="alert" class="studio-alert">{{ dialogError }}</p>
+        <footer><button type="button" :disabled="submitBusy" @click="closeDialog">取消</button>
+          <button type="submit" class="studio-primary" :disabled="submitBusy">下载 CSV</button></footer>
+      </form>
+      <form v-else-if="editing" class="studio-form" @submit.prevent="submitSettings">
+        <h2>{{ { create: '新建表格', import: '从 CSV 新建表格', settings: '表格设置' }[editing.mode] }}</h2>
+        <template v-if="editing.mode === 'import'">
+          <label>CSV 文件<input type="file" accept=".csv,text/csv" :disabled="readingCSV || submitBusy" @change="chooseCSV" /></label>
+          <p>支持 UTF-8 CSV，最大 850 KiB。默认按文本导入，保留编号中的前导零。</p>
+          <label v-if="editing.matrix"><span><input v-model="editing.hasHeader" type="checkbox" @change="prepareImport(editing)" /> 首行为表头</span></label>
+          <template v-if="editing.records.length">
+            <p>共 {{ editing.records.length }} 行，以下预览前 5 行。</p>
+            <div class="studio-fields csv-preview" tabindex="0" aria-label="CSV 数据预览">
+              <table><thead><tr><th v-for="(column, index) in editing.columns" :key="index" scope="col">{{ column.label }}</th></tr></thead>
+                <tbody><tr v-for="(row, index) in editing.records.slice(0, 5)" :key="index">
+                  <td v-for="(cell, col) in row" :key="col">{{ cell }}</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </template>
+        </template>
         <label>表格名称<input v-model="editing.name" maxlength="120" required /></label>
         <label>可见范围<select v-model="editing.visibility"><option v-for="(label, id) in labels" :key="id" :value="id">{{ label }}</option></select></label>
-        <label>行数<input v-model.number="editing.rowCount" type="number" :min="editing.minRows" :max="MAX_ROWS" required /></label>
+        <label v-if="editing.mode !== 'import'">行数<input v-model.number="editing.rowCount" type="number" :min="editing.minRows" :max="MAX_ROWS" required /></label>
         <div class="studio-fields">
           <div v-for="(column, i) in editing.columns" :key="i" class="studio-column-edit">
             <span>{{ columnName(i) }}</span>
@@ -246,13 +328,13 @@ onMounted(async () => {
             </select>
           </div>
         </div>
-        <div class="studio-actions">
+        <div v-if="editing.mode !== 'import'" class="studio-actions">
           <button type="button" :disabled="editing.columns.length >= MAX_COLS" @click="addColumn">添加列</button>
           <button type="button" :disabled="editing.columns.length <= Math.max(1, editing.originalWidth)" @click="editing.columns.pop()">移除最后一列</button>
         </div>
         <p v-if="dialogError" role="alert" class="studio-alert">{{ dialogError }}</p>
         <footer><button type="button" :disabled="submitBusy" @click="closeDialog">取消</button>
-          <button type="submit" class="studio-primary" :disabled="submitBusy">{{ editing.mode === 'create' ? '创建表格' : '保存设置' }}</button></footer>
+          <button type="submit" class="studio-primary" :disabled="submitBusy || editing.mode === 'import' && (!editing.records.length || readingCSV)">{{ { create: '创建表格', import: '确认导入', settings: '保存设置' }[editing.mode] }}</button></footer>
       </form>
     </dialog>
   </div>

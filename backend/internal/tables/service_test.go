@@ -57,6 +57,7 @@ func TestSheetStorage(t *testing.T) {
 			t.Fatalf("private sheet listed: %v %+v", err, result)
 		}
 	}
+	testSheetImportView(t, svc, ctx, owner, outsider)
 	set := func(r, c int, input string) Edit { return Edit{Row: &r, Col: &c, Input: &input} }
 	change := func(rev uint64, cells ...Edit) Change {
 		id, _ := newID()
@@ -172,5 +173,49 @@ func TestSheetStorage(t *testing.T) {
 	window, err = svc.ReadWindow(ctx, member, sheet.ID, Area{Height: 1, Width: 1})
 	if err != nil || len(window.Cells) != 0 {
 		t.Fatalf("clear did not delete sparse cell: %+v %v", window, err)
+	}
+}
+
+func testSheetImportView(t *testing.T, svc Service, ctx context.Context, owner, outsider data.User) {
+	t.Helper()
+	cfg := Settings{Name: "CSV", Visibility: "private", RowCount: 4, Columns: []Column{{"编号", "text"}, {"数量", "number"}}}
+	requestID, _ := newID()
+	if _, err := svc.Import(ctx, owner, requestID, cfg, [][]string{{"bad", "=2"}}); err != (CellError{Index: 1}) {
+		t.Fatalf("import accepted a formula in a number column: %v", err)
+	}
+	input := [][]string{{"001", "10"}, {"002", "2"}, {"003", "0"}, {"", ""}}
+	sheet, err := svc.Import(ctx, owner, requestID, cfg, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := svc.db.Exec("DELETE FROM pl_sheet_documents WHERE id=? AND organization_id=?", sheet.ID, owner.OrganizationID); err != nil {
+			t.Error(err)
+		}
+	})
+	if replay, err := svc.Import(ctx, owner, requestID, cfg, input); err != nil || replay.ID != sheet.ID {
+		t.Fatalf("import retry created a second document: %+v %v", replay, err)
+	}
+	if _, err := svc.Import(ctx, owner, requestID, cfg, [][]string{{"different", "1"}}); !errors.Is(err, ErrIdempotency) {
+		t.Fatalf("import retry changed request content: %v", err)
+	}
+	options := ViewOptions{Count: 4, Column: 1, Order: "asc"}
+	if view, err := svc.ViewRows(ctx, owner, sheet.ID, options); err != nil || len(view.Rows) != 4 ||
+		view.Rows[0] != 2 || view.Rows[1] != 1 || view.Rows[2] != 0 || view.Rows[3] != 3 {
+		t.Fatalf("incorrect sorted coordinates: %+v %v", view, err)
+	}
+	if _, err := svc.ViewRows(ctx, outsider, sheet.ID, options); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("view leaked across organizations: %v", err)
+	}
+	var exported bytes.Buffer
+	options.Filter = "0"
+	if err := svc.ExportCSVRange(ctx, owner, sheet.ID, options, false, true, &exported); err != nil ||
+		!strings.Contains(exported.String(), "003,0\n001,10\n") || strings.Contains(exported.String(), "002") {
+		t.Fatalf("incorrect filtered export: %q %v", exported.String(), err)
+	}
+	exported.Reset()
+	if err := svc.ExportCSVRange(ctx, owner, sheet.ID, ViewOptions{Start: 1, Count: 3}, true, false, &exported); err != nil ||
+		!strings.Contains(exported.String(), "002,2\n003,0\n,\n") {
+		t.Fatalf("incorrect exact export: %q %v", exported.String(), err)
 	}
 }
