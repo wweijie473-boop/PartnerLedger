@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { Ellipsis, ListFilter, Redo2, Search, Undo2 } from 'lucide-vue-next'
 import { clipboardTSV, columnName, internalClipboard, keyFor, MAX_CHANGES, parseAddress, readClipboard, validateCell } from './cells.js'
 import { displayCell } from './formulas.js'
 import { createSaveQueue } from './saveQueue.js'
@@ -11,11 +12,12 @@ const props = defineProps({
   source: { type: Object, required: true },
   recoveryKey: { type: String, default: '' },
   readOnly: Boolean,
+  studio: Boolean,
   draft: Boolean,
   draftLabel: { type: String, default: '报价草稿' },
 })
 const emit = defineEmits(['metadata', 'dirty-change'])
-const rowHeight = 32, headerHeight = 40, indexWidth = 54, cellWidth = 148
+const rowHeight = 32, headerHeight = props.studio ? 36 : 40, indexWidth = props.studio ? 42 : 54, cellWidth = 148
 const sheet = shallowRef(null)
 const grid = ref(null), editorElement = ref(null), searchDialog = ref(null)
 const viewport = ref({ x: 0, y: 0, width: 800, height: 420 })
@@ -28,11 +30,17 @@ const state = shallowRef({ dirty: false, running: false, error: null, overlay: n
 const undoStack = shallowRef([]), redoStack = shallowRef([])
 const freeze = ref(true), widths = ref({}), projection = shallowRef(null)
 const viewForm = ref({ column: 0, filter: '', order: '', first: 1, last: 1 })
-const viewBusy = ref(false)
+const viewBusy = ref(false), viewError = ref('')
+const viewDisclosure = ref(null), toolsDisclosure = ref(null)
 let cache, queue, observer, editCommit, refreshing = false, closed = false, cachedRecovery
 
 const editable = computed(() => sheet.value?.canEdit && !props.readOnly)
 const canEditColumn = col => editable.value && !sheet.value?.columns[col]?.readOnly
+const standardWidth = computed(() => {
+  if (!props.studio || !sheet.value) return cellWidth
+  const fit = Math.floor((viewport.value.width - indexWidth) / sheet.value.columns.length)
+  return Math.min(cellWidth, Math.max(94, fit))
+})
 function validateColumn(col, input) {
   const column = sheet.value.columns[col]
   return column.validate ? column.validate(input) : validateCell(column.kind, input)
@@ -40,7 +48,7 @@ function validateColumn(col, input) {
 const columnLayout = computed(() => {
   let left = indexWidth
   return (sheet.value?.columns || []).map((_, col) => {
-    const width = widths.value[col] ?? cellWidth
+    const width = widths.value[col] ?? standardWidth.value
     const position = { left, width }
     left += width
     return position
@@ -54,6 +62,7 @@ const cellStyle = col => ({ left: columnLayout.value[col].left + 'px', width: co
 const canvas = computed(() => sheet.value && {
   width: columnLayout.value.at(-1).left + columnLayout.value.at(-1).width + 'px',
   height: headerHeight + rowCount.value * rowHeight + 'px',
+  ...(props.studio && { '--grid-index-width': indexWidth + 'px', '--grid-header-height': headerHeight + 'px' }),
 })
 function indices(start, length, capacity, size, overscan) {
   const first = Math.max(0, Math.floor(start / size) - overscan)
@@ -210,16 +219,37 @@ function select(row, col, extend = false, scroll = true) {
   measure()
 }
 function focusGrid() { nextTick(() => grid.value?.focus({ preventScroll: true })) }
+function closeDisclosure(disclosure, restoreFocus = false) {
+  if (!disclosure?.open) return
+  disclosure.open = false
+  if (restoreFocus) disclosure.querySelector('summary')?.focus()
+}
+function dismissToolbar(event) {
+  for (const disclosure of [viewDisclosure.value, toolsDisclosure.value]) {
+    if (disclosure && !disclosure.contains(event.target)) closeDisclosure(disclosure)
+  }
+}
+function openSearch() {
+  closeDisclosure(viewDisclosure.value)
+  closeDisclosure(toolsDisclosure.value)
+  void searchDialog.value?.open(false)
+}
+function resizeColumn(event) {
+  const { value } = event.target
+  if (value === 'auto') delete widths.value[selected.value.col]
+  else widths.value[selected.value.col] = Number(value)
+}
 function resetProjection() {
   projection.value = null
   viewForm.value.filter = ''
   viewForm.value.order = ''
+  viewError.value = ''
   select(selected.value.row, selected.value.col)
 }
 async function showView() {
   if (viewBusy.value) return
   viewBusy.value = true
-  editingError.value = ''
+  viewError.value = ''
   try {
     if (!await flush()) throw new Error('请先处理未保存的改动。')
     const { column, first, last, filter, order } = viewForm.value
@@ -232,7 +262,8 @@ async function showView() {
     projection.value = { ...view, options }
     if (view.rows.length) select(view.rows.includes(selected.value.row) ? selected.value.row : view.rows[0], selected.value.col)
     else if (grid.value) grid.value.scrollTop = 0
-  } catch (error) { editingError.value = error.message }
+    if (props.studio) closeDisclosure(viewDisclosure.value, true)
+  } catch (error) { viewError.value = error.message }
   finally { viewBusy.value = false }
 }
 function moveRow(from, delta) {
@@ -475,6 +506,7 @@ watch(grid, element => { if (element) { observer?.observe(element); measure() } 
 watchEffect(() => { if (!barFocused.value) bar.value = raw(selected.value.row, selected.value.col) ?? '' })
 onMounted(() => {
   observer = new ResizeObserver(measure)
+  if (props.studio) document.addEventListener('pointerdown', dismissToolbar)
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('online', onOnline)
   window.addEventListener('focus', onFocus)
@@ -485,6 +517,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   queue?.stop()
   cache?.close()
+  if (props.studio) document.removeEventListener('pointerdown', dismissToolbar)
   window.removeEventListener('beforeunload', beforeUnload)
   window.removeEventListener('online', onOnline)
   window.removeEventListener('focus', onFocus)
@@ -492,37 +525,55 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="data-grid" :class="{ 'draft-grid': draft }">
+  <div class="data-grid" :class="{ 'draft-grid': draft, 'studio-grid': studio }">
     <p v-if="loading" role="status" class="table-message">正在加载表格…</p>
     <div v-else-if="!sheet" class="table-message" role="alert">{{ readError }} <button type="button" @click="initialize">重新加载</button></div>
     <template v-else>
       <div class="grid-toolbar">
-        <button type="button" :disabled="!undoStack.length || !editable" @click="undo()">撤销</button>
-        <button type="button" :disabled="!redoStack.length || !editable" @click="undo(true)">重做</button>
-        <button v-if="!draft" type="button" :disabled="!editable || !state.dirty || state.running || state.error?.status === 409" @click="queue.retry()">立即保存</button>
-        <button v-if="source.search" type="button" @click="searchDialog.open(false)">查找</button>
-        <button type="button" :aria-pressed="freeze" @click="freeze = !freeze">{{ freeze ? '取消冻结表头' : '冻结表头' }}</button>
-        <button type="button" :disabled="!editable || !rowCount || bounds.bottom <= bounds.top" @click="fillDown">向下填充</button>
-        <label class="grid-width">列宽
-          <select :value="widths[selected.col] || cellWidth" :aria-label="columnName(selected.col) + ' 列宽'" @change="widths[selected.col] = Number($event.target.value)">
-            <option :value="108">窄</option><option :value="cellWidth">标准</option><option :value="220">宽</option><option :value="320">加宽</option>
-          </select>
-        </label>
-        <span class="grid-save-status" :class="{ warning: Boolean(state.error) }" role="status">{{ editable ? (draft ? draftLabel : status) : '只读' }}</span>
-      </div>
-      <details v-if="source.viewRows" class="grid-view">
-        <summary>筛选与排序</summary>
-        <div class="grid-view-options">
-          <label>按列<select v-model.number="viewForm.column"><option v-for="(column, col) in sheet.columns" :key="col" :value="col">{{ column.label }}</option></select></label>
-          <label>包含<input v-model="viewForm.filter" maxlength="160" /></label>
-          <label>顺序<select v-model="viewForm.order"><option value="">原顺序</option><option value="asc">升序</option><option value="desc">降序</option></select></label>
-          <label>起始行<input v-model.number="viewForm.first" type="number" min="1" :max="sheet.rowCount" /></label>
-          <label>结束行<input v-model.number="viewForm.last" type="number" min="1" :max="sheet.rowCount" /></label>
-          <button type="button" :disabled="viewBusy" @click="showView">应用视图</button>
-          <button v-if="projection" type="button" :disabled="viewBusy" @click="resetProjection">清除视图</button>
+        <div class="grid-history">
+          <button type="button" aria-label="撤销" title="撤销" :disabled="!undoStack.length || !editable" @click="undo()">
+            <Undo2 v-if="studio" aria-hidden="true" /><template v-else>撤销</template>
+          </button>
+          <button type="button" aria-label="重做" title="重做" :disabled="!redoStack.length || !editable" @click="undo(true)">
+            <Redo2 v-if="studio" aria-hidden="true" /><template v-else>重做</template>
+          </button>
         </div>
-        <p v-if="projection && projection.revision !== state.revision" role="status">表格有改动，可重新应用视图刷新顺序和结果。</p>
-      </details>
+        <button v-if="source.search" type="button" class="grid-search-toggle" @click="openSearch">
+          <Search v-if="studio" aria-hidden="true" />查找
+        </button>
+        <details v-if="source.viewRows" ref="viewDisclosure" class="grid-view" @keydown.esc.stop="closeDisclosure(viewDisclosure, true)">
+          <summary :class="{ 'grid-view-active': projection }" @click="closeDisclosure(toolsDisclosure)">
+            <ListFilter v-if="studio" aria-hidden="true" />筛选与排序<span v-if="projection" class="grid-filter-status">已应用</span>
+          </summary>
+          <form class="grid-view-options" novalidate @submit.prevent="showView">
+            <label>按列<select v-model.number="viewForm.column"><option v-for="(column, col) in sheet.columns" :key="col" :value="col">{{ column.label }}</option></select></label>
+            <label>包含<input v-model="viewForm.filter" maxlength="160" /></label>
+            <label>顺序<select v-model.number="viewForm.order"><option value="">原顺序</option><option value="asc">升序</option><option value="desc">降序</option></select></label>
+            <label>起始行<input v-model.number="viewForm.first" type="number" min="1" :max="sheet.rowCount" /></label>
+            <label>结束行<input v-model.number="viewForm.last" type="number" min="1" :max="sheet.rowCount" /></label>
+            <p v-if="viewError" class="grid-view-error" role="alert">{{ viewError }}</p>
+            <div class="grid-view-actions">
+              <button v-if="projection" type="button" :disabled="viewBusy" @click="resetProjection">清除视图</button>
+              <button type="submit" :disabled="viewBusy">应用视图</button>
+            </div>
+          </form>
+        </details>
+        <component :is="studio ? 'details' : 'div'" ref="toolsDisclosure" class="grid-tools" @keydown.esc.stop="closeDisclosure(toolsDisclosure, true)">
+          <summary v-if="studio" title="更多操作" aria-label="更多操作" @click="closeDisclosure(viewDisclosure)"><Ellipsis aria-hidden="true" /></summary>
+          <div class="grid-tool-options">
+            <button v-if="!draft" type="button" :disabled="!editable || !state.dirty || state.running || state.error?.status === 409" @click="queue.retry()">立即保存</button>
+            <button type="button" :aria-pressed="freeze" @click="freeze = !freeze">{{ freeze ? '取消冻结表头' : '冻结表头' }}</button>
+            <button type="button" :disabled="!editable || !rowCount || bounds.bottom <= bounds.top" @click="fillDown">向下填充</button>
+            <label class="grid-width">{{ studio ? columnName(selected.col) + ' 列宽' : '列宽' }}
+              <select :value="widths[selected.col] ?? 'auto'" :aria-label="columnName(selected.col) + ' 列宽'" @change="resizeColumn">
+                <option :value="studio ? 88 : 108">窄</option><option value="auto">标准</option><option :value="220">宽</option><option :value="320">加宽</option>
+              </select>
+            </label>
+          </div>
+        </component>
+        <span class="grid-save-status" :class="{ warning: Boolean(state.error), saved: editable && !draft && status === '已保存' }" role="status">{{ editable ? (draft ? draftLabel : status) : '只读' }}</span>
+      </div>
+      <p v-if="projection && projection.revision !== state.revision" class="grid-view-stale" role="status">表格有改动，可重新应用视图刷新顺序和结果。</p>
       <div v-if="state.error || readError || editingError || storageError" class="grid-notices" role="alert">
         <span v-if="state.error">{{ state.error.status === 409 ? '检测到其他更新。你的编辑仍在当前标签页。' : state.error.message }}</span>
         <span v-if="readError">{{ readError }}</span><span v-if="editingError">{{ editingError }}</span>
@@ -543,17 +594,18 @@ onBeforeUnmount(() => {
         <div class="grid-canvas" :style="canvas">
           <div class="grid-head" :class="{ 'grid-head-scroll': !freeze }" role="row" aria-rowindex="1">
             <div class="grid-corner" role="columnheader" aria-colindex="1">#</div>
-            <div v-for="col in columns" :key="col" class="grid-column" role="columnheader" :aria-colindex="col + 2"
+            <div v-for="col in columns" :key="col" class="grid-column"
+              :class="{ 'grid-axis-active': studio && rowCount && selected.col === col }" role="columnheader" :aria-colindex="col + 2"
               :style="cellStyle(col)" :title="sheet.columns[col].label">
-              <span>{{ columnName(col) }}</span>{{ sheet.columns[col].label }}
+              <span class="grid-column-letter">{{ columnName(col) }}</span><span class="grid-column-name">{{ sheet.columns[col].label }}</span>
             </div>
           </div>
           <div v-for="{ row, position } in rows" :key="row" class="grid-row" role="row" :aria-rowindex="position + 2"
             :style="{ top: headerHeight + position * rowHeight + 'px' }">
-            <div class="grid-index" role="rowheader" aria-colindex="1">{{ row + 1 }}</div>
+            <div class="grid-index" :class="{ 'grid-axis-active': studio && selected.row === row }" role="rowheader" aria-colindex="1">{{ row + 1 }}</div>
             <div v-for="col in columns" :id="domID(row, col)" :key="col" class="grid-cell" role="gridcell"
               :aria-label="columnName(col) + (row + 1)" :aria-colindex="col + 2" :aria-selected="inRange(row, col)" :aria-readonly="!canEditColumn(col)"
-              :class="{ selected: inRange(row, col), active: row === selected.row && col === selected.col }"
+              :class="{ selected: inRange(row, col), active: row === selected.row && col === selected.col, 'grid-number': studio && sheet.columns[col].kind === 'number' }"
               :style="cellStyle(col)"
               @pointerdown="clickCell($event, row, col)" @pointerenter="$event.buttons === 1 && !editor && select(row, col, true, false)"
               @dblclick="beginEdit(row, col)">

@@ -32,7 +32,7 @@ for (const { role, label } of entrances) {
 const route = pages[path]
 const root = document.getElementById('app')
 root.classList.toggle('inner-page', path !== '/')
-root.classList.toggle('carbon-ui', !route || ['/retail-store', '/tables', '/ui'].includes(path))
+root.classList.toggle('carbon-ui', !route || ['/retail-store', '/ui'].includes(path))
 
 function mount(component, props) {
   createApp(component, props).directive('autogrow', autogrow).mount(root)

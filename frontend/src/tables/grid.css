@@ -35,7 +35,7 @@
 .grid-canvas { position: relative; background: var(--ui-surface) }
 .grid-head { position: sticky; top: 0; z-index: 4; height: 40px; background: var(--grid-head) }
 .grid-head-scroll { position: relative; }
-.grid-toolbar { flex-wrap: wrap; }
+.grid-history, .grid-tools:not(details), .grid-tools:not(details) .grid-tool-options { display: contents; }
 .grid-width { display: inline-flex; align-items: center; gap: .35rem; }
 .grid-view { padding: .45rem .65rem; border-bottom: 1px solid var(--grid-line); }
 .grid-view summary { cursor: pointer; }
@@ -50,7 +50,8 @@
 .grid-corner, .grid-index { position: sticky; left: 0; z-index: 2; width: 54px; padding-inline: .45rem; display: grid; place-items: center; border-inline-end: 1px solid var(--grid-line); background: var(--grid-head); color: var(--ui-ink-muted); font-size: .75rem; height: 100%; border-bottom: 1px solid var(--grid-line) }
 .grid-column, .grid-cell { position: absolute; width: 148px; height: 100%; top: 0; padding: .32rem .55rem; white-space: nowrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; border-inline-end: 1px solid var(--grid-line); border-bottom: 1px solid var(--grid-line) }
 .grid-column { display: flex; align-items: center; gap: .4rem; font-size: .875rem; font-weight: 650 }
-.grid-column > span { color: var(--ui-ink-muted); font: .75rem ui-monospace, monospace }
+.grid-column-letter { color: var(--ui-ink-muted); font: .75rem ui-monospace, monospace }
+.grid-column-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .grid-cell { font-size: .88rem; user-select: none; line-height: 22px }
 .grid-cell:hover { background: var(--ui-surface-hover) }
 .grid-cell.selected { background: var(--ui-accent-bg) }

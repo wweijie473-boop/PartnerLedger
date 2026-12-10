@@ -1,5 +1,6 @@
 <script setup>
-import { computed, markRaw, onMounted, ref, shallowRef } from 'vue'
+import { computed, markRaw, nextTick, onMounted, ref, shallowRef } from 'vue'
+import { Blocks, Download, LockKeyhole, PanelLeftClose, PanelLeftOpen, Plus, Settings2, Table2, Upload, Users } from 'lucide-vue-next'
 import { accountDisplayName } from '../displayNames.js'
 import { requestApi } from '../api.js'
 import { newRequestId } from '../requestId.js'
@@ -17,12 +18,24 @@ const username = ref(''), password = ref(''), busy = ref(false), initializing = 
 const error = ref(''), dialogError = ref(''), dialog = ref(null), editing = ref(null)
 const submitBusy = ref(false)
 const readingCSV = ref(false)
+const sidebarOpen = ref(true), collapseSidebar = ref(null), expandSidebar = ref(null)
 let previousSubmission
 
 const labels = { private: '仅自己', org_read: '组织内可查看', org_edit: '组织内可编辑' }
 const kinds = { auto: '通用', text: '纯文本', number: '数值', date: '日期', checkbox: '布尔值' }
 const recoveryKey = computed(() => 'partnerledger:table-draft:' + user.value?.organization.id + ':' + user.value?.id + ':' + selected.value?.id)
+const sheetGroups = computed(() => [
+  { title: '我的表格', icon: Table2, items: sheets.value.filter(item => item.isOwner) },
+  { title: '共享表格', icon: Users, items: sheets.value.filter(item => !item.isOwner) },
+])
 const defaultColumns = () => Array.from({ length: 8 }, (_, i) => ({ label: '字段 ' + columnName(i), kind: 'auto' }))
+
+async function toggleSidebar() {
+  sidebarOpen.value = !sidebarOpen.value
+  await nextTick()
+  const toggle = sidebarOpen.value ? collapseSidebar.value : expandSidebar.value
+  toggle?.focus()
+}
 
 async function authorized(path, options) {
   const active = currentSession()
@@ -117,7 +130,7 @@ async function openDialog(mode) {
   } else if (mode === 'import') {
     editing.value = { mode, name: '', visibility: 'private', matrix: null, records: [], columns: [], hasHeader: true, originalWidth: 0 }
   } else if (mode === 'export') {
-    editing.value = { mode, first: 1, last: Math.min(selected.value.rowCount, 10000), view: grid.value.exportView() }
+    editing.value = { mode, first: 1, last: Math.min(selected.value.rowCount, 10000), view: grid.value.exportView(), useView: false }
   } else {
     if (!await grid.value.flush()) { error.value = '请先处理当前表格的未保存改动。'; return }
     try {
@@ -242,12 +255,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="studio-page">
+  <div class="studio-page" :class="{ 'studio-signed-in': user && !initializing }">
     <header class="studio-top"><div class="studio-top-inner">
-      <a href="/" class="studio-brand">渠智链</a><span class="studio-crumb">表格工作台</span>
+      <a href="/" class="studio-brand"><span class="studio-brand-icon"><Blocks aria-hidden="true" /></span>渠智链</a>
+      <span class="studio-crumb">表格工作台</span>
       <template v-if="user">
         <a class="studio-identity" :href="accountPath">{{ user.organization.name }} · {{ accountDisplayName(user) }}</a>
-        <button type="button" @click="logout">退出</button>
+        <button type="button" class="studio-quiet" @click="logout">退出</button>
       </template>
     </div></header>
     <p v-if="initializing" class="table-message" role="status">正在核验会话…</p>
@@ -261,40 +275,74 @@ onMounted(async () => {
         <button type="submit" class="studio-primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
       </form>
     </main>
-    <main v-else class="studio-content">
-      <aside class="studio-list">
-        <h2>我的表格与共享表格</h2>
-        <button type="button" class="studio-primary" :disabled="busy" @click="openDialog('create')">新建表格</button>
-        <button type="button" :disabled="busy" @click="openDialog('import')">导入 CSV</button>
-        <nav v-if="sheets.length" aria-label="表格列表">
-          <button v-for="item in sheets" :key="item.id" type="button" :title="item.name" :disabled="busy"
-            :aria-current="selected?.id === item.id ? 'true' : undefined" @click="pick(item)">{{ item.name }}</button>
+    <main v-else class="studio-content" :class="{ 'studio-sidebar-closed': !sidebarOpen }">
+      <aside v-show="sidebarOpen" id="studio-sheet-list" class="studio-list" aria-labelledby="studio-list-title">
+        <div class="studio-list-heading">
+          <h2 id="studio-list-title">表格列表</h2>
+          <button ref="collapseSidebar" type="button" class="studio-quiet studio-icon" aria-label="收起表格列表"
+            title="收起表格列表" aria-controls="studio-sheet-list" aria-expanded="true" @click="toggleSidebar">
+            <PanelLeftClose aria-hidden="true" />
+          </button>
+        </div>
+        <div class="studio-list-actions">
+          <button type="button" class="studio-primary" :disabled="busy" @click="openDialog('create')"><Plus aria-hidden="true" />新建表格</button>
+          <button type="button" class="studio-quiet" :disabled="busy" @click="openDialog('import')"><Upload aria-hidden="true" />导入 CSV</button>
+        </div>
+        <nav v-if="sheets.length" class="studio-groups" aria-label="我的表格和共享表格">
+          <div v-for="group in sheetGroups" :key="group.title" class="studio-group">
+            <template v-if="group.items.length">
+              <h3>{{ group.title }}</h3>
+              <ul>
+                <li v-for="item in group.items" :key="item.id">
+                  <button type="button" class="studio-quiet" :title="item.name" :disabled="busy"
+                    :aria-current="selected?.id === item.id ? 'page' : undefined" @click="pick(item)">
+                    <component :is="group.icon" aria-hidden="true" /><span>{{ item.name }}</span>
+                  </button>
+                </li>
+              </ul>
+            </template>
+          </div>
         </nav>
-        <button v-if="nextCursor" type="button" :disabled="busy" @click="more">加载更多</button>
+        <button v-if="nextCursor" type="button" class="studio-quiet" :disabled="busy" @click="more">加载更多</button>
       </aside>
       <article v-page-fade.changes="selected?.id" class="studio-work">
         <p v-if="error" role="alert" class="studio-alert">{{ error }}</p>
-        <template v-if="selected">
-          <div class="studio-title"><div><h1>{{ selected.name }}</h1><p>{{ labels[selected.visibility] }}</p></div>
-            <div class="studio-actions">
-              <button type="button" v-if="selected.isOwner" :disabled="busy" @click="openDialog('settings')">表格设置</button>
-              <button type="button" :disabled="busy" @click="openDialog('export')">导出 CSV</button>
+        <div class="studio-title">
+          <div class="studio-sheet-heading">
+            <button v-if="!sidebarOpen" ref="expandSidebar" type="button" class="studio-quiet studio-icon" aria-label="展开表格列表"
+              title="展开表格列表" aria-controls="studio-sheet-list" aria-expanded="false" @click="toggleSidebar">
+              <PanelLeftOpen aria-hidden="true" />
+            </button>
+            <span class="studio-sheet-icon"><Table2 aria-hidden="true" /></span>
+            <div>
+              <h1>{{ selected?.name || '表格工作台' }}</h1>
+              <p v-if="selected" class="studio-visibility">
+                <LockKeyhole v-if="selected.visibility === 'private'" aria-hidden="true" /><Users v-else aria-hidden="true" />
+                {{ labels[selected.visibility] }}
+              </p>
             </div>
           </div>
-          <DataGrid :key="selected.id" ref="grid" :source="source" :recovery-key="recoveryKey" @metadata="metadata" />
-        </template>
-        <div v-else class="studio-empty"><div class="studio-title"><h1>表格工作台</h1></div><p>创建空白表格，或从左侧打开共享表格。</p></div>
+          <div v-if="selected" class="studio-actions">
+            <button v-if="selected.isOwner" type="button" class="studio-quiet studio-icon" title="表格设置" aria-label="表格设置"
+              :disabled="busy" @click="openDialog('settings')"><Settings2 aria-hidden="true" /></button>
+            <button type="button" :disabled="busy" @click="openDialog('export')"><Download aria-hidden="true" />导出 CSV</button>
+          </div>
+        </div>
+        <DataGrid v-if="selected" :key="selected.id" ref="grid" :source="source" :recovery-key="recoveryKey" studio @metadata="metadata" />
+        <div v-else class="studio-empty">创建空白表格，或打开共享表格。</div>
       </article>
     </main>
     <dialog ref="dialog" class="studio-dialog" @cancel.prevent="closeDialog">
       <form v-if="editing?.mode === 'export'" class="studio-form" @submit.prevent="exportSheet">
         <h2>导出 CSV</h2>
-        <label v-if="editing.view"><span><input v-model="editing.useView" type="checkbox" /> 导出当前筛选与排序结果</span></label>
-        <template v-if="!editing.useView">
+        <label v-if="editing.view">导出内容
+          <select v-model="editing.useView"><option :value="false">指定行号</option><option :value="true">当前筛选与排序结果</option></select>
+        </label>
+        <div v-if="!editing.useView" class="studio-range">
           <label>起始行<input v-model.number="editing.first" type="number" min="1" :max="selected.rowCount" required /></label>
           <label>结束行<input v-model.number="editing.last" type="number" min="1" :max="selected.rowCount" required /></label>
-        </template>
-        <p>行号从 1 开始，每次最多导出 10,000 行。</p>
+        </div>
+        <p v-if="!editing.useView">行号从 1 开始，每次最多导出 10,000 行。</p>
         <p v-if="dialogError" role="alert" class="studio-alert">{{ dialogError }}</p>
         <footer><button type="button" :disabled="submitBusy" @click="closeDialog">取消</button>
           <button type="submit" class="studio-primary" :disabled="submitBusy">下载 CSV</button></footer>
