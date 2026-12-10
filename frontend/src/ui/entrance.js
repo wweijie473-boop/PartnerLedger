@@ -43,7 +43,7 @@ function columnInRow(element) {
 }
 
 function enqueue(element, position = 0, kind = 'module', after) {
-  if (queued.has(element)) return
+  if (queued.has(element) || window.matchMedia('(max-width: 760px)').matches) return
   queued.add(element)
   const preference = window.matchMedia('(prefers-reduced-motion: no-preference)')
   if (!preference.matches || !element.animate || element.matches(':focus-within')) return

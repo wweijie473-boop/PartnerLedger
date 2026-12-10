@@ -16,6 +16,8 @@ const searchInput = ref(null)
 const query = ref('')
 const active = ref('')
 const pinned = ref(false)
+const compactMenuOpen = ref(false)
+const compactMenuButton = ref(null)
 const normalizedQuery = computed(() => query.value.normalize('NFKC').trim())
 const role = computed(() => props.workspaceRole || organizationRole(props.account, props.account?.organization))
 const accountLogo = computed(() => organizationLogo(props.account?.organization?.name, role.value))
@@ -85,6 +87,16 @@ function dismiss() {
   pinned.value = false
 }
 
+function closeCompactMenu() {
+  compactMenuOpen.value = false
+  dismiss()
+}
+
+function toggleCompactMenu() {
+  if (compactMenuOpen.value) closeCompactMenu()
+  else compactMenuOpen.value = true
+}
+
 function hover(event, id) {
   if (event.pointerType === 'mouse' && active.value !== id) open(id)
 }
@@ -111,7 +123,14 @@ async function focusFirst(id) {
 
 function escape(event) {
   const id = active.value
-  if (!id) return
+  if (!id) {
+    if (compactMenuOpen.value) {
+      event.preventDefault()
+      closeCompactMenu()
+      compactMenuButton.value?.focus()
+    }
+    return
+  }
   event.preventDefault()
   if (id === 'search') searchInput.value?.focus()
   else document.getElementById('portal-toggle-' + id)?.focus()
@@ -119,7 +138,7 @@ function escape(event) {
 }
 
 function outside(event) {
-  if (active.value && !primary.value?.contains(event.target)) dismiss()
+  if ((active.value || compactMenuOpen.value) && !primary.value?.contains(event.target)) closeCompactMenu()
 }
 
 function destination(href) {
@@ -151,54 +170,77 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 </script>
 
 <template>
-  <header class="pl-header" @keydown.esc="escape">
+  <header class="pl-header" :class="{ 'pl-header-home': homePage }" @keydown.esc="escape">
     <div ref="primary" class="pl-wrap pl-bar">
       <a class="pl-logo" href="/" aria-label="渠智链首页">
         <img class="brand-mark" src="/brand/partnerledger-logo.png" width="38" height="38" alt="" />
         <b>渠智链</b><span class="pl-product-name">PartnerLedger</span>
       </a>
 
-      <nav class="pl-main-nav" aria-label="主导航">
-        <a class="pl-nav-button" href="/retail-store">软件商城</a>
-        <div v-for="menu in portalMenus" :key="menu.id" class="pl-menu"
-          @pointerenter="hover($event, menu.id)" @pointerleave="leave($event, menu.id)" @focusout="focusOut($event, menu.id)">
-          <button :id="'portal-toggle-' + menu.id" class="pl-nav-button" type="button"
-            :aria-expanded="active === menu.id" :aria-controls="'portal-panel-' + menu.id"
-            @click="toggle(menu.id)" @keydown.down.prevent="focusFirst(menu.id)">
-            {{ menu.label }} <UiIcon name="chevron-down" :size="12" />
-          </button>
-          <ul v-show="active === menu.id" :id="'portal-panel-' + menu.id" class="pl-popover pl-popover-text">
-            <li v-for="link in menu.links" :key="link.href">
-              <a :href="destination(link.href)" @click="dismiss">{{ link.label }}</a>
-            </li>
-          </ul>
-        </div>
-      </nav>
+      <button v-if="homePage" ref="compactMenuButton" type="button" class="pl-compact-menu-toggle"
+        :aria-label="compactMenuOpen ? '关闭导航菜单' : '打开导航菜单'" :aria-expanded="compactMenuOpen"
+        aria-controls="portal-navigation-tools" @click="toggleCompactMenu">
+        <UiIcon :name="compactMenuOpen ? 'close' : 'menu'" :size="22" />
+      </button>
 
-      <form class="pl-search" role="search" aria-label="站内搜索" @submit.prevent="submitSearch" @focusout="focusOut($event, 'search')">
-        <div class="pl-search-field">
-          <input ref="searchInput" v-model="query" type="search" placeholder="搜索站内功能" aria-label="搜索站内功能"
-            maxlength="120" autocomplete="off" @focus="open('search')" @input="open('search')" @keydown.down.prevent="focusFirst('search')">
-          <button type="submit" aria-label="搜索"><UiIcon name="search" :size="17" /></button>
-        </div>
-        <div v-if="active === 'search'" id="portal-panel-search" class="pl-popover pl-search-panel">
-          <p class="pl-search-caption" role="status">{{ normalizedQuery ? (searching ? '正在搜索业务记录…' : results.length ? '搜索结果' : '没有找到相关结果') : '常用功能' }}</p>
-          <ul v-if="results.length">
-            <li v-for="link in results" :key="link.href">
-              <a :href="destination(link.href)" @click="dismiss"><span class="pl-link-icon"><UiIcon :name="link.icon" :size="18" /></span><span><strong>{{ link.label }}</strong><small>{{ link.description }}</small></span></a>
-            </li>
-          </ul>
-          <p v-if="searchError" class="pl-search-empty" role="alert">{{ searchError }}
-            <button type="button" class="pl-nav-button" @click="searchAgain++">重试</button>
-          </p>
-          <p v-else-if="!results.length && !searching" class="pl-search-empty">试试「工单」「资金总览」或业务编号。</p>
-        </div>
-      </form>
+      <div id="portal-navigation-tools" class="pl-navigation-tools" :class="{ 'is-compact-open': compactMenuOpen }">
+        <nav class="pl-main-nav" aria-label="主导航">
+          <a class="pl-nav-button" href="/retail-store">软件商城</a>
+          <div v-for="menu in portalMenus" :key="menu.id" class="pl-menu"
+            @pointerenter="hover($event, menu.id)" @pointerleave="leave($event, menu.id)" @focusout="focusOut($event, menu.id)">
+            <button :id="'portal-toggle-' + menu.id" class="pl-nav-button" type="button"
+              :aria-expanded="active === menu.id" :aria-controls="'portal-panel-' + menu.id"
+              @click="toggle(menu.id)" @keydown.down.prevent="focusFirst(menu.id)">
+              {{ menu.label }} <UiIcon name="chevron-down" :size="12" />
+            </button>
+            <ul v-show="active === menu.id" :id="'portal-panel-' + menu.id" class="pl-popover pl-popover-text">
+              <li v-for="link in menu.links" :key="link.href">
+                <a :href="destination(link.href)" @click="dismiss">{{ link.label }}</a>
+              </li>
+            </ul>
+          </div>
+        </nav>
 
-      <nav class="pl-utility" aria-label="关于与帮助">
-        <a :href="destination('#about')" @click="dismiss">了解我们</a>
-        <a :href="destination('#help')" @click="dismiss">帮助</a>
-      </nav>
+        <form class="pl-search" role="search" aria-label="站内搜索" @submit.prevent="submitSearch" @focusout="focusOut($event, 'search')">
+          <div class="pl-search-field">
+            <input ref="searchInput" v-model="query" type="search" placeholder="搜索站内功能" aria-label="搜索站内功能"
+              maxlength="120" autocomplete="off" @focus="open('search')" @input="open('search')" @keydown.down.prevent="focusFirst('search')">
+            <button type="submit" aria-label="搜索"><UiIcon name="search" :size="17" /></button>
+          </div>
+          <div v-if="active === 'search'" id="portal-panel-search" class="pl-popover pl-search-panel">
+            <p class="pl-search-caption" role="status">{{ normalizedQuery ? (searching ? '正在搜索业务记录…' : results.length ? '搜索结果' : '没有找到相关结果') : '常用功能' }}</p>
+            <ul v-if="results.length">
+              <li v-for="link in results" :key="link.href">
+                <a :href="destination(link.href)" @click="dismiss"><span class="pl-link-icon"><UiIcon :name="link.icon" :size="18" /></span><span><strong>{{ link.label }}</strong><small>{{ link.description }}</small></span></a>
+              </li>
+            </ul>
+            <p v-if="searchError" class="pl-search-empty" role="alert">{{ searchError }}
+              <button type="button" class="pl-nav-button" @click="searchAgain++">重试</button>
+            </p>
+            <p v-else-if="!results.length && !searching" class="pl-search-empty">试试「工单」「资金总览」或业务编号。</p>
+          </div>
+        </form>
+
+        <nav class="pl-utility" aria-label="关于与帮助">
+          <a :href="destination('#about')" @click="dismiss">了解我们</a>
+          <a :href="destination('#help')" @click="dismiss">帮助</a>
+        </nav>
+        <nav v-if="homePage" class="pl-compact-links" aria-label="主导航">
+          <a class="pl-compact-store" href="/retail-store" @click="closeCompactMenu">
+            <UiIcon name="catalog" :size="17" /> 软件商城 <UiIcon name="chevron-right" :size="16" />
+          </a>
+          <div v-for="menu in portalMenus" :key="menu.id" class="pl-compact-group" role="group" :aria-label="menu.label">
+            <p>{{ menu.label }}</p>
+            <div>
+              <a v-for="link in menu.links" :key="link.href" :href="link.href" @click="closeCompactMenu">{{ link.label }}</a>
+            </div>
+          </div>
+          <div class="pl-compact-about">
+            <a href="#about" @click="closeCompactMenu">了解我们</a>
+            <a href="#help" @click="closeCompactMenu">帮助</a>
+          </div>
+        </nav>
+      </div>
       <div class="pl-account-slot">
         <slot name="account">
           <WorkspaceAccount v-if="account" :label="accountDisplayName(account)" :organization="account.organization.name" :logo="accountLogo" :href="accountPath" />

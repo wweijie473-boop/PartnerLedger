@@ -121,7 +121,7 @@ onMounted(() => {
   context.scale(2, 2)
   paint = painter(context)
   paint(0)
-  motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+  motionPreference = window.matchMedia('(prefers-reduced-motion: reduce), (max-width: 700px)')
   motionPreference.addEventListener('change', updatePreference)
   document.addEventListener('visibilitychange', updatePlayback)
   if ('IntersectionObserver' in window) {

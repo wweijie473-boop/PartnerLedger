@@ -2,6 +2,8 @@ body:has(.pl-header) { min-width: 0; }
 .pl-wrap { width: min(1328px, calc(100% - clamp(40px, 8vw, 112px))); margin-inline: auto; }
 .pl-header { position: sticky; top: 0; z-index: 20; background: var(--ui-surface); border-bottom: 1px solid var(--ui-border); }
 .pl-header .pl-bar { width: min(1504px, calc(100% - clamp(32px, 7.5vw, 144px))); }
+.pl-navigation-tools { display: contents; }
+.pl-compact-links, .pl-compact-menu-toggle { display: none; }
 .pl-bar {
   display: grid;
   grid-template: "brand primary search utility account" auto / auto auto minmax(0,1fr) auto auto;
@@ -117,5 +119,66 @@ body:has(.pl-header) { min-width: 0; }
   .pl-search { width: 100%; }
   .pl-search-field { border-color: var(--ui-border); }
   .pl-search-panel { width: 100%; }
+
+  .pl-header-home .pl-bar {
+    grid-template: "brand account compact" 58px / minmax(0, 1fr) auto 44px;
+    gap: 8px;
+    padding-block: 0;
+  }
+  .pl-header-home .pl-nav-cta { min-height: 40px; padding-inline: 14px; }
+  .pl-compact-menu-toggle {
+    grid-area: compact;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: var(--ui-surface-muted);
+    color: var(--ui-ink);
+  }
+  .pl-compact-menu-toggle[aria-expanded=true] { background: var(--ui-accent-bg); color: var(--ui-link); }
+  .pl-header-home .pl-navigation-tools {
+    display: none;
+    position: absolute;
+    z-index: 2;
+    inset: 100% 0 auto;
+    max-height: min(72dvh, 520px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px max(16px, calc((100% - 620px) / 2)) 16px;
+    border-block: 1px solid var(--ui-border);
+    background: var(--ui-surface);
+    box-shadow: var(--ui-shadow-dialog);
+  }
+  .pl-header-home .pl-navigation-tools.is-compact-open { display: grid; gap: 12px; }
+  .pl-header-home :is(.pl-main-nav, .pl-utility) { display: none; }
+  .pl-header-home .pl-search {
+    grid-area: auto;
+    justify-self: stretch;
+  }
+  .pl-header-home .pl-search-field { min-height: 44px; background: var(--ui-surface-muted); }
+  .pl-header-home .pl-search-field input { font-size: 16px; padding-inline-start: 12px; }
+  .pl-header-home .pl-search-field button { flex-basis: 42px; }
+  .pl-header-home .pl-search-panel { position: static; margin-top: 6px; box-shadow: none; }
+  .pl-compact-links { display: grid; gap: 10px; }
+  .pl-compact-links a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    color: var(--ui-ink);
+    font-size: 14px;
+    text-decoration: none;
+  }
+  .pl-compact-links a:hover, .pl-compact-links a:focus-visible { background: var(--ui-accent-bg); color: var(--ui-link); }
+  .pl-compact-links .pl-compact-store { background: var(--ui-accent-bg); color: var(--ui-link); font-weight: 600; }
+  .pl-compact-store svg:last-child { margin-inline-start: auto; }
+  .pl-compact-group { padding-block: 6px 0; border-top: 1px solid var(--ui-border); }
+  .pl-compact-group p { padding: 0 10px; margin: 0; color: var(--ui-ink-secondary); font-size: 12px; }
+  .pl-compact-group > div, .pl-compact-about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media(max-width:540px) { .pl-header .pl-wrap { width: calc(100% - 32px); } }

@@ -52,9 +52,10 @@ function showPhase(index) {
             <h1 id="portal-title">软件采购，<br />从谈需求到验收</h1>
             <p class="pl-subtitle">客户提需求，代理商整理方案，厂商确认供货。三方在同一个项目里查看需求、报价和交付进度。</p>
             <div class="pl-hero-actions">
-              <a class="pl-primary" href="/login/dealer">进入代理商工作台 <UiIcon name="forward" :size="15" /></a>
-              <a class="pl-secondary" href="/retail-store">软件商城</a>
-              <a class="pl-secondary" href="#journey">了解三方协作</a>
+              <a class="pl-primary pl-desktop-action" href="/login/dealer">进入代理商工作台 <UiIcon name="forward" :size="15" /></a>
+              <a class="pl-secondary pl-store-action" href="/retail-store">软件商城 <UiIcon class="pl-mobile-action-icon" name="forward" :size="15" /></a>
+              <a class="pl-secondary pl-desktop-action" href="#journey">了解三方协作</a>
+              <a class="pl-secondary pl-mobile-action" href="#roles">工作台入口</a>
             </div>
           </div>
           <div class="pl-artwork"><PortalArtwork /></div>
@@ -92,7 +93,9 @@ function showPhase(index) {
             <span class="pl-role-icon"><UiIcon :name="entry.icon" :size="21" /></span>
             <h3>{{ entry.label }}</h3>
             <p>{{ entry.description }}</p>
-            <a :href="'/login/' + entry.role">进入{{ entry.label }}工作台 <UiIcon name="forward" :size="14" /></a>
+            <a :href="'/login/' + entry.role" :aria-label="'进入' + entry.label + '工作台'">
+              <span>进入{{ entry.label }}工作台</span><UiIcon name="forward" :size="16" />
+            </a>
           </li>
         </ul>
       </section>
