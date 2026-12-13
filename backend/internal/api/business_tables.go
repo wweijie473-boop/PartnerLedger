@@ -261,6 +261,75 @@ func (s server) exportBusinessRows(c *gin.Context) {
 	}
 }
 
+var businessColumnLabels = map[string]map[string]string{
+	"projects": {
+		"number": "项目编号", "title": "项目名称", "customer": "客户名称", "product": "软件产品",
+		"manufacturer": "厂商", "status": "项目阶段", "due": "目标日期",
+	},
+	"orders": {
+		"number": "订单号", "origin": "订单来源", "customer": "客户名称", "title": "关联项目",
+		"product": "软件产品", "manufacturer": "厂商", "created": "下单日期", "status": "订单状态",
+		"amount": "订单金额（元）", "cost": "渠道成本（元）", "commission": "应计佣金（元）",
+		"receipt": "客户付代理商", "payout": "代理商付厂商",
+	},
+}
+
+var businessReportTitles = map[string]string{
+	"projects": "项目信息",
+	"orders":   "订单信息",
+}
+
+func (s server) exportBusinessXLSX(c *gin.Context) {
+	var input struct {
+		businessSelection
+		Stamp bool `json:"stamp"`
+	}
+	if !decodeWithLimit(c, &input, 48<<10) {
+		return
+	}
+	rows, _, ok := s.selectedBusinessRows(c, input.businessSelection)
+	if !ok {
+		return
+	}
+	actor := principal(c)
+	var sealPNG []byte
+	if input.Stamp {
+		seal, err := readDealerPrintSeal(s.db.WithContext(c.Request.Context()), actor.OrganizationID)
+		if err != nil {
+			retailRespond(c, nil, err)
+			return
+		}
+		if !seal.canStamp(actor) {
+			respond(c, http.StatusForbidden, "print_stamp_forbidden", nil)
+			return
+		}
+		sealPNG = sealOverlayPNG(seal.Image)
+	}
+	source := c.Param("source")
+	labels := businessColumnLabels[source]
+	headers := make([]string, len(input.Columns))
+	for i, col := range input.Columns {
+		if label := labels[col]; label != "" {
+			headers[i] = label
+		} else {
+			headers[i] = col
+		}
+	}
+	payload, err := buildStampedXLSX(xlsxExportSpec{
+		Title:        businessReportTitles[source],
+		Organization: actor.Organization.Name,
+		ExportedAt:   time.Now().In(chinaTime),
+		Columns:      headers,
+		Rows:         rows,
+		SealPNG:      sealPNG,
+	})
+	if err != nil {
+		retailRespond(c, nil, err)
+		return
+	}
+	respondXLSX(c, source+".xlsx", payload)
+}
+
 func (s server) issueBusinessPrint(c *gin.Context) {
 	var input businessPrintRequest
 	if !decodeWithLimit(c, &input, 48<<10) {
@@ -286,7 +355,7 @@ func (s server) issueBusinessPrint(c *gin.Context) {
 			respond(c, 403, "print_stamp_forbidden", nil)
 			return
 		}
-		image = seal.Image
+		image = sealOverlayPNG(seal.Image)
 	}
 	source := c.Param("source")
 	s.recordBusinessPrint(c, input.RequestID, []any{source, input}, rows, image, customerPrintSelection{Source: source, Columns: input.Columns, Records: names})

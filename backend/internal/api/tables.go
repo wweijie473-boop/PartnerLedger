@@ -7,8 +7,10 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/tables"
 )
 
@@ -63,6 +65,8 @@ func (s server) registerSheets(group *gin.RouterGroup) {
 		sheetResult(c, http.StatusOK, gin.H{"revision": revision}, err)
 	})
 	group.GET("/:id/csv", s.exportSheet)
+	group.GET("/:id/xlsx", s.exportSheetXLSX)
+	group.POST("/:id/print", s.issueSheetPrint)
 }
 
 func (s server) readSheetWindow(c *gin.Context) {
@@ -92,6 +96,115 @@ func (s server) exportSheet(c *gin.Context) {
 	c.Header("Content-Disposition", "attachment; filename=sheet.csv")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", buffer.Bytes())
+}
+
+func (s server) resolveSheetSeal(c *gin.Context, stamp bool) ([]byte, bool) {
+	if !stamp {
+		return nil, true
+	}
+	actor := principal(c)
+	if actor.Organization.Kind != data.Reseller {
+		respond(c, http.StatusForbidden, "print_stamp_forbidden", nil)
+		return nil, false
+	}
+	seal, err := readDealerPrintSeal(s.db.WithContext(c.Request.Context()), actor.OrganizationID)
+	if err != nil {
+		retailRespond(c, nil, err)
+		return nil, false
+	}
+	if !seal.canStamp(actor) {
+		respond(c, http.StatusForbidden, "print_stamp_forbidden", nil)
+		return nil, false
+	}
+	return sealOverlayPNG(seal.Image), true
+}
+
+func (s server) exportSheetXLSX(c *gin.Context) {
+	options, ok := sheetViewOptions(c)
+	if !ok {
+		return
+	}
+	sealPNG, ok := s.resolveSheetSeal(c, c.Query("stamp") == "1")
+	if !ok {
+		return
+	}
+	actor := principal(c)
+	exported, err := s.tables.ExportRowsRange(c.Request.Context(), actor, c.Param("id"), options, c.Query("exact") == "1", c.Query("view") == "1")
+	if err != nil {
+		sheetResult(c, 0, nil, err)
+		return
+	}
+	payload, err := buildStampedXLSX(xlsxExportSpec{
+		Title:        exported.Title,
+		Organization: actor.Organization.Name,
+		ExportedAt:   time.Now().In(chinaTime),
+		Columns:      exported.Columns,
+		Rows:         exported.Rows,
+		SealPNG:      sealPNG,
+	})
+	if err != nil {
+		retailRespond(c, nil, err)
+		return
+	}
+	respondXLSX(c, "sheet.xlsx", payload)
+}
+
+func (s server) issueSheetPrint(c *gin.Context) {
+	var input struct {
+		RequestID string `json:"request_id"`
+		Start     int    `json:"start"`
+		Count     int    `json:"count"`
+		Column    int    `json:"column"`
+		Filter    string `json:"filter"`
+		Order     string `json:"order"`
+		Exact     bool   `json:"exact"`
+		View      bool   `json:"view"`
+		Stamp     bool   `json:"stamp"`
+	}
+	if !decodeWithLimit(c, &input, 16<<10) {
+		return
+	}
+	if !customerPrintID.MatchString(input.RequestID) || input.Count < 1 || input.Count > maxPrintCustomers {
+		respond(c, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	sealPNG, ok := s.resolveSheetSeal(c, input.Stamp)
+	if !ok {
+		return
+	}
+	actor := principal(c)
+	options := tables.ViewOptions{
+		Start:  input.Start,
+		Count:  input.Count,
+		Column: input.Column,
+		Filter: input.Filter,
+		Order:  input.Order,
+	}
+	exported, err := s.tables.ExportRowsRange(c.Request.Context(), actor, c.Param("id"), options, input.Exact, input.View)
+	if err != nil {
+		sheetResult(c, 0, nil, err)
+		return
+	}
+	if len(exported.Rows) > maxPrintCustomers {
+		respond(c, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	if actor.Organization.Kind == data.Reseller {
+		s.recordBusinessPrint(c, input.RequestID, []any{"sheet", c.Param("id"), input}, exported.Rows, sealPNG, customerPrintSelection{
+			Source:  "sheet",
+			Columns: exported.Columns,
+			Records: []printCustomerName{{ID: c.Param("id"), Name: exported.Title}},
+		})
+		return
+	}
+	respond(c, http.StatusOK, "success", gin.H{
+		"reference":    input.RequestID,
+		"organization": actor.Organization.Name,
+		"created_at":   time.Now().UTC(),
+		"columns":      exported.Columns,
+		"rows":         exported.Rows,
+		"seal":         nil,
+	})
 }
 
 func (s server) readSheetView(c *gin.Context) {

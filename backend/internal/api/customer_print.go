@@ -76,6 +76,7 @@ func (s server) registerCustomerPrint(group *gin.RouterGroup) {
 	})
 	group.GET("/settings", s.customerPrintSettings)
 	group.POST("/documents", s.issueCustomerPrint)
+	group.POST("/xlsx", s.exportCustomerXLSX)
 	admin := group.Group("", func(c *gin.Context) {
 		if principal(c).EffectiveRole() != data.RoleOwner {
 			respond(c, http.StatusForbidden, "forbidden", nil)
@@ -105,7 +106,11 @@ func (seal dealerPrintSeal) canStamp(actor data.User) bool {
 func (s server) customerPrintSettings(c *gin.Context) {
 	actor := principal(c)
 	seal, err := readDealerPrintSeal(s.db.WithContext(c.Request.Context()), actor.OrganizationID)
-	settings := gin.H{"has_seal": len(seal.Image) != 0, "can_stamp": seal.canStamp(actor)}
+	canStamp := seal.canStamp(actor)
+	settings := gin.H{"has_seal": len(seal.Image) != 0, "can_stamp": canStamp}
+	if len(seal.Image) != 0 && (canStamp || actor.EffectiveRole() == data.RoleOwner) {
+		settings["seal_preview"] = sealOverlayPNG(seal.Image)
+	}
 	if actor.EffectiveRole() == data.RoleOwner {
 		settings["consultant_can_stamp"] = seal.ConsultantCanStamp
 	}
@@ -122,8 +127,9 @@ func normalizePrintSeal(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errInvalidPrintSeal
 	}
+	processed := prepareSealImage(decoded)
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, decoded); err != nil || encoded.Len() > maxSealBytes {
+	if err := png.Encode(&encoded, processed); err != nil || encoded.Len() > maxSealBytes {
 		return nil, errInvalidPrintSeal
 	}
 	return encoded.Bytes(), nil
@@ -248,7 +254,7 @@ func (s server) issueCustomerPrint(c *gin.Context) {
 			respond(c, http.StatusForbidden, "print_stamp_forbidden", nil)
 			return
 		}
-		image = seal.Image
+		image = sealOverlayPNG(seal.Image)
 	}
 	org := actor.OrganizationID
 	var customers []operationsCustomer
@@ -274,6 +280,91 @@ func (s server) issueCustomerPrint(c *gin.Context) {
 		names = append(names, printCustomerName{ID: id, Name: customer.Name})
 	}
 	s.recordBusinessPrint(c, input.RequestID, input, rows, image, customerPrintSelection{Columns: input.Columns, Customers: names})
+}
+
+var customerColumnLabels = map[string]string{
+	"name":    "企业名称",
+	"status":  "客户关系",
+	"contact": "联系人",
+	"note":    "服务备注",
+}
+
+func (s server) exportCustomerXLSX(c *gin.Context) {
+	var input struct {
+		CustomerIDs []string `json:"customer_ids"`
+		Columns     []string `json:"columns"`
+		Stamp       bool     `json:"stamp"`
+	}
+	if !decodeWithLimit(c, &input, 48<<10) {
+		return
+	}
+	check := customerPrintRequest{
+		RequestID:   "00000000-0000-4000-8000-000000000000",
+		CustomerIDs: input.CustomerIDs,
+		Columns:     input.Columns,
+		Stamp:       input.Stamp,
+	}
+	if !check.valid() {
+		respond(c, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	actor := principal(c)
+	db := s.db.WithContext(c.Request.Context())
+	var sealPNG []byte
+	if input.Stamp {
+		seal, err := readDealerPrintSeal(db, actor.OrganizationID)
+		if err != nil {
+			retailRespond(c, nil, err)
+			return
+		}
+		if !seal.canStamp(actor) {
+			respond(c, http.StatusForbidden, "print_stamp_forbidden", nil)
+			return
+		}
+		sealPNG = sealOverlayPNG(seal.Image)
+	}
+	var customers []operationsCustomer
+	err := db.Raw(`SELECT * FROM (`+dealerCustomerRows+`) customers WHERE id IN ?`,
+		actor.OrganizationID, actor.OrganizationID, actor.OrganizationID, input.CustomerIDs).Scan(&customers).Error
+	if err != nil {
+		retailRespond(c, nil, err)
+		return
+	}
+	if len(customers) != len(input.CustomerIDs) {
+		respond(c, http.StatusConflict, "print_customers_changed", nil)
+		return
+	}
+	byID := make(map[string]operationsCustomer, len(customers))
+	for _, customer := range customers {
+		byID[customer.ID] = customer
+	}
+	rows := make([][]string, 0, len(customers))
+	for _, id := range input.CustomerIDs {
+		rows = append(rows, customerPrintCells(byID[id], input.Columns))
+	}
+	headers := make([]string, len(input.Columns))
+	for i, col := range input.Columns {
+		headers[i] = customerColumnLabels[col]
+	}
+	payload, err := buildStampedXLSX(xlsxExportSpec{
+		Title:        "客户信息",
+		Organization: actor.Organization.Name,
+		ExportedAt:   time.Now().In(chinaTime),
+		Columns:      headers,
+		Rows:         rows,
+		SealPNG:      sealPNG,
+	})
+	if err != nil {
+		retailRespond(c, nil, err)
+		return
+	}
+	respondXLSX(c, "customers.xlsx", payload)
+}
+
+func respondXLSX(c *gin.Context, filename string, payload []byte) {
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", payload)
 }
 
 // Retain the scope of the generated document without storing its financial or contact fields.

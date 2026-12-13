@@ -22,6 +22,36 @@ export const reports = {
   },
 }
 
+export function historyReportTitle(source) {
+  if (source === 'sheet') return '自定义表格'
+  return reports[source || 'customers']?.title ?? '客户信息'
+}
+
+export function historyColumnLabel(source, key) {
+  if (source === 'sheet') return key
+  return reports[source || 'customers']?.labels?.[key] ?? key
+}
+
+export function todayBeijingDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const map = Object.fromEntries(parts.map(p => [p.type, p.value]))
+  return `${map.year}-${map.month}-${map.day}`
+}
+
+export function downloadBlob(blob, filename) {
+  const uri = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = uri
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(uri), 1000)
+}
+
 export function visibleReports(user) {
   if (user?.organization.kind !== 'RESELLER') return []
   if (user.member_role === 'ENGINEER') return ['projects']
@@ -78,6 +108,11 @@ th { background: #edf2f8; print-color-adjust: exact; -webkit-print-color-adjust:
 tr { break-inside: avoid; }
 .print-seal { margin-top: 5mm; break-inside: avoid; display: flex; justify-content: flex-end; align-items: center; gap: 3mm; }
 .print-seal img { width: 33mm; height: 33mm; object-fit: contain; }
+.print-signature { margin-top: 9mm; break-inside: avoid; display: flex; justify-content: flex-end; }
+.print-signature-block { position: relative; min-width: 58mm; min-height: 36mm; padding: 5mm 6mm; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 1.8mm; text-align: right; }
+.print-signature-org { font-weight: 600; color: #1b2635; }
+.print-signature-date { color: #455467; font-size: 9.5pt; }
+.print-seal-overlay { position: absolute; right: 7mm; top: 50%; transform: translateY(-50%); width: 38mm; height: 38mm; object-fit: contain; mix-blend-mode: multiply; pointer-events: none; }
 `
 
 export async function printDocument(element, name) {

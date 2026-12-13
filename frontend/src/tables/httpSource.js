@@ -14,6 +14,8 @@ export function createTableRepository(request) {
         search: (body, signal) => request(url + '/search', { method: 'POST', body, signal }),
         saveChanges: body => request(url + '/changes', { method: 'POST', body }),
         exportURL: url + '/csv',
+        xlsxURL: url + '/xlsx',
+        printURL: url + '/print',
       }
     },
   }

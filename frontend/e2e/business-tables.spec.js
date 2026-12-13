@@ -45,10 +45,29 @@ async function setupBusinessTableMocks(page, { role, canStamp = false, hasSeal =
       return route.fulfill({ json: { code: 200, message: 'success', data: { items, columns: cols, next_cursor: null } } })
     }
     if (url.pathname === '/api/retail/v1/operations/customer-print/settings' && req.method() === 'GET') {
-      return route.fulfill({ json: { code: 200, message: 'success', data: { has_seal: hasSeal, can_stamp: canStamp, ...(role === 'OWNER' ? { consultant_can_stamp: false } : {}) } } })
+      return route.fulfill({
+        json: {
+          code: 200, message: 'success',
+          data: {
+            has_seal: hasSeal,
+            can_stamp: canStamp,
+            ...(hasSeal && (canStamp || role === 'OWNER') ? { seal_preview: sampleSeal } : {}),
+            ...(role === 'OWNER' ? { consultant_can_stamp: false } : {}),
+          },
+        },
+      })
     }
     if (url.pathname === '/api/retail/v1/operations/customer-print/history' && req.method() === 'GET') {
       return route.fulfill({ json: { code: 200, message: 'success', data: { items: history } } })
+    }
+    const xlsxMatch = url.pathname.match(/^\/api\/retail\/v1\/operations\/business-tables\/(projects|orders)\/xlsx$/)
+    if (xlsxMatch && req.method() === 'POST') {
+      requests.push({ kind: 'xlsx', source: xlsxMatch[1], body })
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        body: Buffer.from('PK\x03\x04mock-xlsx'),
+      })
     }
     const exportMatch = url.pathname.match(/^\/api\/retail\/v1\/operations\/business-tables\/(projects|orders)\/export$/)
     if (exportMatch && req.method() === 'POST') {
@@ -106,6 +125,8 @@ test('owner filters orders, exports matching CSV, issues stamped print and sees 
   const dialog = page.getByRole('dialog', { name: '导出与打印' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByLabel('渠道成本（元）')).toBeVisible()
+  await expect(dialog.getByLabel(/加盖公司公章/)).toBeChecked()
+  await expect(dialog.getByAltText('公司公章')).toBeVisible()
   await dialog.getByLabel('应计佣金（元）').check()
 
   const downloadPromise = page.waitForEvent('download')
@@ -120,13 +141,18 @@ test('owner filters orders, exports matching CSV, issues stamped print and sees 
   expect(requests[0]).toMatchObject({ kind: 'export', source: 'orders', body: { ids: ['r10'] } })
   expect(requests[0].body.columns).toContain('commission')
 
-  await dialog.getByLabel('加盖公司公章').check()
+  const xlsxDownloadPromise = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: '导出 Excel' }).click()
+  const xlsxDownload = await xlsxDownloadPromise
+  expect(xlsxDownload.suggestedFilename()).toBe('订单信息.xlsx')
+  expect(requests[1]).toMatchObject({ kind: 'xlsx', source: 'orders', body: { ids: ['r10'], stamp: true } })
+
   await dialog.getByRole('button', { name: '生成打印版' }).click()
   const issuedDialog = page.getByRole('dialog', { name: '订单信息打印版' })
   await expect(issuedDialog).toBeVisible()
   await expect(issuedDialog.getByAltText('公司公章')).toBeVisible()
   await expect(issuedDialog.getByRole('table', { name: '订单信息打印预览' })).toContainText('15.20')
-  expect(requests[1]).toMatchObject({ kind: 'document', source: 'orders', body: { ids: ['r10'], stamp: true } })
+  expect(requests[2]).toMatchObject({ kind: 'document', source: 'orders', body: { ids: ['r10'], stamp: true } })
 
   await issuedDialog.getByRole('button', { name: '关闭' }).click()
   await page.getByRole('button', { name: '公章设置' }).click()
@@ -144,7 +170,7 @@ test('consultant cannot see finance columns or seal settings on orders', async (
   const dialog = page.getByRole('dialog', { name: '导出与打印' })
   await expect(dialog.getByLabel('渠道成本（元）')).toHaveCount(0)
   await expect(dialog.getByLabel('应计佣金（元）')).toHaveCount(0)
-  await expect(dialog.getByLabel('加盖公司公章')).toHaveCount(0)
+  await expect(dialog.getByLabel(/加盖公司公章/)).toHaveCount(0)
   await expect(dialog.getByText('当前账号可生成无章打印版。')).toBeVisible()
 })
 
@@ -164,11 +190,78 @@ test('engineer only sees projects table and generates unstamped print', async ({
 
   await page.getByRole('button', { name: '导出与打印' }).click()
   const dialog = page.getByRole('dialog', { name: '导出与打印' })
-  await expect(dialog.getByText('实施工程师可生成无章打印版。')).toBeVisible()
-  await expect(dialog.getByLabel('加盖公司公章')).toHaveCount(0)
+  await expect(dialog.getByText('实施工程师可生成无章打印版与无章表格。')).toBeVisible()
+  await expect(dialog.getByLabel(/加盖公司公章/)).toHaveCount(0)
   await dialog.getByRole('button', { name: '生成打印版' }).click()
   const issuedDialog = page.getByRole('dialog', { name: '项目信息打印版' })
   await expect(issuedDialog).toBeVisible()
   await expect(issuedDialog.getByRole('table', { name: '项目信息打印预览' })).toContainText('MES 产线协同')
   expect(requests[0]).toMatchObject({ kind: 'document', source: 'projects', body: { ids: ['p11'], stamp: false } })
+})
+
+test('owner auto-stamps custom sheet Excel export and stamped print preview', async ({ page }) => {
+  const user = { id: '501', username: 'owner_demo', member_role: 'OWNER', organization: dealerOrg }
+  const sheet = {
+    id: 'sheet-9', name: '销售台账', rowCount: 20, revision: 1, visibility: 'org_edit', canEdit: true, isOwner: true,
+    columns: [{ label: '客户', kind: 'text' }, { label: '金额', kind: 'number' }],
+  }
+  const seen = []
+  await page.addInitScript(() => {
+    sessionStorage.setItem('partnerledger-api-session', JSON.stringify({ token: 'table-session', expiresAt: Date.now() + 60_000 }))
+  })
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.pathname === '/api/user/profile') return route.fulfill({ json: { code: 200, message: 'success', data: user } })
+    if (url.pathname === '/api/org/current') return route.fulfill({ json: { code: 200, message: 'success', data: dealerOrg } })
+    if (url.pathname === '/api/tables/v1/sheets') return route.fulfill({ json: { code: 200, message: 'success', data: { items: [sheet], nextCursor: '' } } })
+    if (url.pathname === '/api/tables/v1/sheets/sheet-9') return route.fulfill({ json: { code: 200, message: 'success', data: sheet } })
+    if (url.pathname === '/api/tables/v1/sheets/sheet-9/window') {
+      return route.fulfill({ json: { code: 200, message: 'success', data: { revision: 1, cells: [{ row: 0, col: 0, input: '星辰制造' }, { row: 0, col: 1, input: '12800' }] } } })
+    }
+    if (url.pathname === '/api/retail/v1/operations/customer-print/settings') {
+      return route.fulfill({ json: { code: 200, message: 'success', data: { has_seal: true, can_stamp: true, consultant_can_stamp: false, seal_preview: sampleSeal } } })
+    }
+    if (url.pathname === '/api/tables/v1/sheets/sheet-9/xlsx') {
+      seen.push({ kind: 'xlsx', stamp: url.searchParams.get('stamp') })
+      return route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: Buffer.from('PK\x03\x04sheet-xlsx') })
+    }
+    if (url.pathname === '/api/tables/v1/sheets/sheet-9/print' && req.method() === 'POST') {
+      const body = JSON.parse(req.postData())
+      seen.push({ kind: 'print', stamp: body.stamp })
+      return route.fulfill({
+        json: {
+          code: 200, message: 'success',
+          data: {
+            reference: body.request_id, organization: dealerOrg.name, created_at: '2026-12-13T08:00:00Z',
+            columns: ['客户', '金额'], rows: [['星辰制造', '12800']], seal: body.stamp ? sampleSeal : '',
+          },
+        },
+      })
+    }
+    return route.fulfill({ json: { code: 200, message: 'success', data: {} } })
+  })
+
+  await page.goto('/tables')
+  await expect(page.getByRole('heading', { name: '销售台账' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '公章设置' })).toBeVisible()
+
+  await page.getByRole('button', { name: '导出与打印' }).click()
+  const dialog = page.locator('dialog.sheet-export-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel(/加盖公司公章/)).toBeChecked()
+  await expect(dialog.getByAltText('公司公章预览')).toBeVisible()
+
+  const dl = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: '导出 Excel' }).click()
+  expect((await dl).suggestedFilename()).toBe('销售台账.xlsx')
+  expect(seen[0]).toEqual({ kind: 'xlsx', stamp: '1' })
+
+  await page.getByRole('button', { name: '导出与打印' }).click()
+  await expect(dialog.getByLabel(/加盖公司公章/)).toBeChecked()
+  await dialog.getByRole('button', { name: '生成打印版' }).click()
+  await expect(dialog.getByRole('heading', { name: '销售台账打印版' })).toBeVisible()
+  await expect(dialog.getByAltText('公司公章')).toBeVisible()
+  await expect(dialog.getByRole('table', { name: '销售台账打印预览' })).toContainText('星辰制造')
+  expect(seen[1]).toEqual({ kind: 'print', stamp: true })
 })
