@@ -39,11 +39,15 @@ func TestSealWhiteBackgroundTransparency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode normalized PNG failed: %v", err)
 	}
-	_, _, _, cornerAlpha := decoded.At(0, 0).RGBA()
+	b := decoded.Bounds()
+	if b.Dx() > 30 || b.Dy() > 30 {
+		t.Fatalf("expected tight crop around radius-10 red circle, got %dx%d", b.Dx(), b.Dy())
+	}
+	_, _, _, cornerAlpha := decoded.At(b.Min.X, b.Min.Y).RGBA()
 	if cornerAlpha != 0 {
 		t.Fatalf("expected white paper corner to become transparent, got alpha=%d", cornerAlpha)
 	}
-	r, g, _, centerAlpha := decoded.At(20, 20).RGBA()
+	r, g, _, centerAlpha := decoded.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2).RGBA()
 	if centerAlpha < 60000 || r <= g {
 		t.Fatalf("expected red ink center to stay opaque red, got r=%d g=%d a=%d", r, g, centerAlpha)
 	}
@@ -66,6 +70,148 @@ func TestSealWhiteBackgroundTransparency(t *testing.T) {
 	}
 	if _, _, _, a := keptImg.At(0, 0).RGBA(); a != 65535 {
 		t.Fatalf("non-white background should not be stripped, got alpha=%d", a)
+	}
+}
+
+func TestSmartRedSealExtractionFromDocumentPhoto(t *testing.T) {
+	// Simulate a 640x800 phone photo of a document with:
+	// - warm/grey shadowed paper background (not pure white)
+	// - a thin red letterhead line near the top (should be ignored)
+	// - dark black printed text and table lines running right through the seal area
+	// - a circular red company seal stamped at bottom-right (center 480, 620, radius 64)
+	img := image.NewRGBA(image.Rect(0, 0, 640, 800))
+	for y := 0; y < 800; y++ {
+		for x := 0; x < 640; x++ {
+			// Subtle lighting gradient + warm paper tone (shadowed on bottom-right)
+			shade := uint8(232 - (x+y)/36)
+			img.SetRGBA(x, y, color.RGBA{R: shade, G: shade - 6, B: shade - 16, A: 255})
+		}
+	}
+	// Thin horizontal red letterhead rule at top (y=70..75, x=40..600)
+	for y := 70; y <= 75; y++ {
+		for x := 40; x <= 600; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 205, G: 32, B: 32, A: 255})
+		}
+	}
+	// Circular red seal ring + center mark at (480, 620), radius 64
+	cx, cy := 480, 620
+	for y := cy - 70; y <= cy+70; y++ {
+		for x := cx - 70; x <= cx+70; x++ {
+			d2 := (x-cx)*(x-cx) + (y-cy)*(y-cy)
+			if (d2 >= 56*56 && d2 <= 64*64) || d2 <= 16*16 {
+				img.SetRGBA(x, y, color.RGBA{R: 202, G: 34, B: 38, A: 255})
+			}
+		}
+	}
+	// Black printed text / table border crossing right through the middle of the seal (y=618..622)
+	for y := 618; y <= 622; y++ {
+		for x := 100; x <= 580; x++ {
+			// Leave the very center star pixels outside the black bar check by putting bar slightly offset
+			if y == 600 || (y >= 645 && y <= 649) {
+				img.SetRGBA(x, y, color.RGBA{R: 28, G: 30, B: 34, A: 255})
+			}
+		}
+	}
+	for y := 645; y <= 649; y++ {
+		for x := 120; x <= 560; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 26, G: 28, B: 32, A: 255})
+		}
+	}
+
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, img, &jpeg.Options{Quality: 92}); err != nil {
+		t.Fatal(err)
+	}
+	outBytes, err := normalizePrintSeal(jpg.Bytes())
+	if err != nil {
+		t.Fatalf("normalizePrintSeal failed on document photo: %v", err)
+	}
+	out, err := png.Decode(bytes.NewReader(outBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := out.Bounds()
+	// Should crop tightly around the 128px diameter circular seal (NOT 640x800 and NOT including top letterhead).
+	if b.Dx() < 110 || b.Dx() > 170 || b.Dy() < 110 || b.Dy() > 170 {
+		t.Fatalf("expected tight square crop around 128px seal, got %dx%d", b.Dx(), b.Dy())
+	}
+	// Corners of the cropped seal should be completely transparent (warm paper stripped).
+	if _, _, _, a := out.At(0, 0).RGBA(); a != 0 {
+		t.Fatalf("expected transparent corner after extracting from warm shadowed paper, got alpha=%d", a)
+	}
+	// Center star should remain vivid opaque red.
+	r, g, _, a := out.At(b.Dx()/2, b.Dy()/2).RGBA()
+	if a < 55000 || r <= g+20000 {
+		t.Fatalf("expected vivid red center star, got r=%d g=%d a=%d", r, g, a)
+	}
+	// Black text bar at offset y=+27 from center (inside white gap of seal) must be stripped to transparent!
+	if _, _, _, barAlpha := out.At(b.Dx()/2, b.Dy()/2+27).RGBA(); barAlpha != 0 {
+		t.Fatalf("expected black text line inside seal to be stripped to alpha=0, got alpha=%d", barAlpha)
+	}
+}
+
+func TestLargeSealPhotoDownscaledAndBlueSealPreserved(t *testing.T) {
+	// 1600x1600 photo with a large red ring -> accepted and scaled down to <= 512px.
+	big := image.NewRGBA(image.Rect(0, 0, 1600, 1600))
+	for y := 0; y < 1600; y++ {
+		for x := 0; x < 1600; x++ {
+			big.SetRGBA(x, y, color.RGBA{R: 245, G: 242, B: 236, A: 255})
+		}
+	}
+	for y := 400; y < 1200; y++ {
+		for x := 400; x < 1200; x++ {
+			dx, dy := x-800, y-800
+			d2 := dx*dx + dy*dy
+			if d2 >= 340*340 && d2 <= 380*380 {
+				big.SetRGBA(x, y, color.RGBA{R: 210, G: 30, B: 30, A: 255})
+			}
+		}
+	}
+	var bigBuf bytes.Buffer
+	if err := jpeg.Encode(&bigBuf, big, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := normalizePrintSeal(bigBuf.Bytes())
+	if err != nil {
+		t.Fatalf("large 1600x1600 seal rejected: %v", err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(res))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Bounds().Dx() > maxSealOutputDim || decoded.Bounds().Dy() > maxSealOutputDim {
+		t.Fatalf("expected normalized seal <= %dpx, got %dx%d", maxSealOutputDim, decoded.Bounds().Dx(), decoded.Bounds().Dy())
+	}
+
+	// Blue seal on clean white background -> white stripped, blue preserved.
+	blue := image.NewRGBA(image.Rect(0, 0, 80, 80))
+	for y := 0; y < 80; y++ {
+		for x := 0; x < 80; x++ {
+			if x >= 25 && x < 55 && y >= 25 && y < 55 {
+				blue.SetRGBA(x, y, color.RGBA{R: 22, G: 78, B: 204, A: 255})
+			} else {
+				blue.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+			}
+		}
+	}
+	var blueBuf bytes.Buffer
+	if err := png.Encode(&blueBuf, blue); err != nil {
+		t.Fatal(err)
+	}
+	blueRes, err := normalizePrintSeal(blueBuf.Bytes())
+	if err != nil {
+		t.Fatalf("blue seal failed: %v", err)
+	}
+	blueOut, err := png.Decode(bytes.NewReader(blueRes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, ca := blueOut.At(0, 0).RGBA(); ca != 0 {
+		t.Fatalf("expected blue seal white border stripped, got alpha=%d", ca)
+	}
+	_, _, bl, ba := blueOut.At(blueOut.Bounds().Dx()/2, blueOut.Bounds().Dy()/2).RGBA()
+	if ba < 60000 || bl < 40000 {
+		t.Fatalf("expected blue ink preserved, got b=%d a=%d", bl, ba)
 	}
 }
 

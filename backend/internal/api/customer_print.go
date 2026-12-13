@@ -120,14 +120,14 @@ func (s server) customerPrintSettings(c *gin.Context) {
 func normalizePrintSeal(raw []byte) ([]byte, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || (format != "png" && format != "jpeg") || config.Width < 1 || config.Height < 1 ||
-		config.Width > 1024 || config.Height > 1024 {
+		config.Width > maxSealInputDim || config.Height > maxSealInputDim {
 		return nil, errInvalidPrintSeal
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, errInvalidPrintSeal
 	}
-	processed := prepareSealImage(decoded)
+	processed := extractSealImage(raw, decoded, format)
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, processed); err != nil || encoded.Len() > maxSealBytes {
 		return nil, errInvalidPrintSeal
@@ -136,7 +136,7 @@ func normalizePrintSeal(raw []byte) ([]byte, error) {
 }
 
 func (s server) saveCustomerPrintSeal(c *gin.Context) {
-	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxSealBytes))
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxSealUploadBytes))
 	if err != nil {
 		respond(c, http.StatusBadRequest, "invalid_print_seal", nil)
 		return

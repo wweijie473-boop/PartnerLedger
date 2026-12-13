@@ -63,11 +63,11 @@ async function mutate(path, options, message) {
 
 function uploadSeal() {
   if (!sealFile.value) return
-  if (sealFile.value.size > 1024 * 1024) {
-    error.value = '公章图片不能超过 1 MiB。'
+  if (sealFile.value.size > 6 * 1024 * 1024) {
+    error.value = '图片文件不能超过 6 MiB。'
     return
   }
-  return mutate('/seal', { method: 'PUT', file: sealFile.value }, '公司公章已保存，导出 Excel 与打印时将自动盖章。')
+  return mutate('/seal', { method: 'PUT', file: sealFile.value }, '公司公章已识别并保存，导出 Excel 与打印时将自动盖章。')
 }
 
 function changeSealAccess(event) {
@@ -88,7 +88,7 @@ defineExpose({ open })
       <p>{{ settings.has_seal ? '当前已配置公司公章。导出 Excel（.xlsx）和打印时将自动盖在右下部落款处，上传新图片会替换当前公章。' : '当前尚未配置公章。上传电子公章图片后，导出 Excel（.xlsx）和打印时会自动盖在右下部落款处。' }}</p>
 
       <div v-if="previewSrc" class="seal-preview-card" aria-label="当前公章落款效果预览">
-        <span class="seal-preview-caption">落款盖章效果预览（已自动去除白底）</span>
+        <span class="seal-preview-caption">智能抠图落款效果预览（已自动透明去底并裁剪居中）</span>
         <div class="seal-preview-signature">
           <span class="seal-preview-org">{{ organizationName || '公司名称' }}</span>
           <span class="seal-preview-date">{{ today }}</span>
@@ -100,7 +100,7 @@ defineExpose({ open })
         <input ref="uploadField" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg"
           :disabled="busy" @change="sealFile = $event.target.files[0] || null">
       </label>
-      <p>支持 PNG 或 JPG（自动去除白色背景），文件不超过 1 MiB，边长不超过 1024 像素。</p>
+      <p>支持透明 PNG、白底图，或直接上传手机拍摄的带公章文件照片（自动识别红章、去除灰黄纸底与黑字并裁剪居中，≤ 6 MiB / 4096 像素）。</p>
       <div class="seal-settings-actions">
         <button type="submit" class="studio-primary" :disabled="busy || !sealFile">保存公章</button>
         <button v-if="settings.has_seal && !confirmRemoval" type="button" :disabled="busy" @click="confirmRemoval = true">移除公章</button>
