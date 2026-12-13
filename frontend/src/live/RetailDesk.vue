@@ -324,7 +324,10 @@ function advance(row, action, refValue) {
 <template>
     <CarbonParentLink v-if="customerOrderDetail" :href="workspaceViewHref(mode)" @back="emit('navigate', mode)">{{ title }}</CarbonParentLink>
     <CarbonPageHeader v-if="!embedded" :title="customerOrderDetail ? '订单详情' : title">
-      <template #actions><cds-button kind="ghost" size="md" :disabled="loading || busy" @click="load">刷新</cds-button></template>
+      <template #actions>
+        <a v-if="dealer && mode === 'retail-orders'" href="/tables?source=orders">在表格工作台打开</a>
+        <cds-button kind="ghost" size="md" :disabled="loading || busy" @click="load">刷新</cds-button>
+      </template>
     </CarbonPageHeader>
     <CarbonNotice v-if="error" kind="error">{{ error }}</CarbonNotice>
     <CarbonNotice v-if="notice" kind="success">{{ notice }}</CarbonNotice>

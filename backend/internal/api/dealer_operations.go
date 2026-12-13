@@ -87,6 +87,10 @@ func (s server) registerDealerOperations(group *gin.RouterGroup) {
 		c.Next()
 	})
 	group.GET("/overview", s.dealerOverview)
+	tables := group.Group("/business-tables/:source", requireBusinessTable)
+	tables.GET("", s.businessTable)
+	tables.POST("/export", s.exportBusinessRows)
+	tables.POST("/documents", s.issueBusinessPrint)
 	// Customer records and renewals are not part of the engineer workspace.
 	group.Use(func(c *gin.Context) {
 		if principal(c).EffectiveRole() == data.RoleEngineer {

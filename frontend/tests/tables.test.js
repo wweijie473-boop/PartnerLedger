@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { businessCSV, businessGrid, filterRecords, visibleReports } from '../src/tables/businessTables.js'
 import { clipboardTSV, parseAddress, parseClipboard, validateCell } from '../src/tables/cells.js'
 import { displayCell } from '../src/tables/formulas.js'
 import { createSaveQueue } from '../src/tables/saveQueue.js'
@@ -44,4 +45,29 @@ test('autosave uses the same key after a lost response and protects a newer vers
     assert.equal(await queue.flush(), false)
     assert.equal(calls.length, 2)
   } finally { queue.stop() }
+})
+
+test('business table visibility, filtering, grid window and formula-safe CSV', async () => {
+  assert.deepEqual(visibleReports({ organization: { kind: 'RESELLER' }, member_role: 'OWNER' }), ['customers', 'projects', 'orders'])
+  assert.deepEqual(visibleReports({ organization: { kind: 'RESELLER' }, member_role: 'CONSULTANT' }), ['customers', 'projects', 'orders'])
+  assert.deepEqual(visibleReports({ organization: { kind: 'RESELLER' }, member_role: 'ENGINEER' }), ['projects'])
+  assert.deepEqual(visibleReports({ organization: { kind: 'CUSTOMER' }, member_role: 'OWNER' }), [])
+
+  const orderRows = [
+    { id: 'c10', number: '10', origin: '项目采购', customer: '星辰制造', title: 'ERP 升级', product: 'T+Cloud', manufacturer: '畅捷通', created: '2026-12-01', status: '已完成', amount: '449.97', cost: '300.00' },
+    { id: 'r10', number: '10', origin: '推广获客', customer: '海河商贸', title: '', product: '好会计', manufacturer: '畅捷通', created: '2026-12-10', status: '厂商已确认收款', amount: '152.00' },
+  ]
+  const filtered = filterRecords(orderRows, 'orders', { search: '海河', origin: '推广获客', status: '厂商已确认收款', from: '2026-12-05', to: '2026-12-12' })
+  assert.deepEqual(filtered.map(row => row.id), ['r10'])
+
+  const fields = [{ key: 'number', label: '订单号' }, { key: 'customer', label: '客户名称' }]
+  const grid = businessGrid('orders', fields, filtered)
+  assert.equal((await grid.getSheet()).canEdit, false)
+  assert.deepEqual((await grid.getWindow({ row: 0, col: 0, height: 5, width: 5 })).cells, [
+    { row: 0, col: 0, input: '10' },
+    { row: 0, col: 1, input: '海河商贸' },
+  ])
+
+  const csv = businessCSV([{ label: '项目名称' }, { label: '金额' }], [['=HYPERLINK("x")', '449.97']])
+  assert.equal(csv, '\uFEFF"项目名称","金额"\r\n"\'=HYPERLINK(""x"")","449.97"\r\n')
 })

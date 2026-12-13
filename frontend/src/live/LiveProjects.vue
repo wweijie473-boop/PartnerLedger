@@ -342,6 +342,7 @@ onUnmounted(() => {
   <section v-page-fade.changes="selected" :class="{ 'carbon-projects': !overview && !selected }">
     <CarbonPageHeader v-if="!selected" v-bind="overview ? overviewHeading : { title: listTitle, description: '需求、询价和补充资料按同一项目流转。' }">
       <template #actions>
+        <a v-if="role === 'dealer' && !overview" href="/tables?source=projects">在表格工作台打开</a>
         <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
         <UiButton v-if="!loading && role !== 'vendor'" icon="add" variant="primary"
           @click="overview ? emit('open-list', 'all', true) : openAction('create')">建立项目</UiButton>

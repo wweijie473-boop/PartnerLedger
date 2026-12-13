@@ -45,8 +45,9 @@ const apiMessages = {
   invalid_print_seal: '请上传不超过 1 MiB、边长不超过 1024 像素的 PNG 或 JPG 公章图片。',
   print_seal_required: '请先上传公章，再设置用章权限。',
   print_stamp_forbidden: '当前公章已移除，或账号没有用章权限。请刷新后重试。',
+  business_rows_changed: '部分记录已变更或不可见，请刷新表格后重试。',
   print_customers_changed: '部分客户已变更或不可见。请刷新客户列表后重试。',
-  print_request_conflict: '客户资料或用章设置已发生变化，请重新打开打印预览。',
+  print_request_conflict: '业务数据或用章设置已发生变化，请重新打开打印预览。',
 }
 
 export class ApiError extends Error {

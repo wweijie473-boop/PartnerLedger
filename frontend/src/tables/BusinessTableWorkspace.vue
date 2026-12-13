@@ -1,21 +1,32 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { Download, Printer, RefreshCw, Stamp, Users } from 'lucide-vue-next'
+import { Download, Printer, RefreshCw, Stamp } from 'lucide-vue-next'
 import { operations, operationsTime } from '../live/channelOperations.js'
 import { readRetailCatalog } from '../live/retailRequest.js'
 import { newRequestId } from '../requestId.js'
 import DataGrid from './DataGrid.vue'
-import { customerColumns, customerGrid, customerPrintCSV, filterCustomers, printCustomerDocument } from './customerPrint.js'
+import { reports, businessGrid, businessCSV, filterRecords, printDocument } from './businessTables.js'
 
-const props = defineProps({ user: { type: Object, required: true }, request: { type: Function, required: true } })
+const props = defineProps({
+  user: { type: Object, required: true }, request: { type: Function, required: true },
+  source: { type: String, required: true }, icon: { type: [Object, Function], required: true },
+})
+// The parent keys each workspace by source so filters, requests and previews are isolated.
+const report = reports[props.source]
+const customers = props.source === 'customers'
+const engineer = props.user.member_role === 'ENGINEER'
 const owner = computed(() => props.user.member_role === 'OWNER')
 const printPath = operations + '/customer-print'
+const tablePath = operations + '/business-tables/' + props.source
 const controller = new AbortController()
 const records = shallowRef([]), loading = ref(false), error = ref('')
-const search = ref(''), customerType = ref('')
-const filters = ref({ search: '', type: '' })
-const matching = computed(() => filterCustomers(records.value, filters.value.search, filters.value.type))
-const gridSource = computed(() => customerGrid(matching.value))
+const columns = shallowRef([])
+const emptyFilters = () => ({ search: '', status: '', origin: '', from: '', to: '' })
+const form = ref(emptyFilters()), filters = ref(emptyFilters())
+const statuses = computed(() => [...new Set(records.value.map(row => row.status).filter(Boolean))])
+const origins = computed(() => [...new Set(records.value.map(row => row.origin).filter(Boolean))])
+const matching = computed(() => filterRecords(records.value, props.source, filters.value))
+const gridSource = computed(() => businessGrid(props.source, columns.value, matching.value))
 const gridKey = ref(0)
 watch(matching, () => { gridKey.value += 1 })
 
@@ -23,16 +34,16 @@ const printDialog = ref(null), sealDialog = ref(null), printContent = ref(null)
 const printError = ref(''), sealError = ref(''), sealNotice = ref('')
 const settings = shallowRef({ has_seal: false, can_stamp: false })
 const history = shallowRef([])
-const options = ref(['name', 'status']), stamp = ref(false), previewRows = shallowRef([])
+const options = ref([]), stamp = ref(false), previewRows = shallowRef([])
 const issued = shallowRef(null), issuing = ref(false), stampLoading = ref(false), printing = ref(false)
 const sealBusy = ref(false), sealFile = ref(null), uploadField = ref(null), confirmRemoval = ref(false)
 let submission
 const maxPrintRows = 1000
-const fields = computed(() => customerColumns.filter(field => options.value.includes(field.key)))
+const fields = computed(() => columns.value.filter(field => options.value.includes(field.key)))
 const draftRows = computed(() => previewRows.value.map(row => fields.value.map(field => row[field.key] ?? '')))
 const printRows = computed(() => issued.value?.rows ?? draftRows.value)
 const printColumns = computed(() => issued.value
-  ? issued.value.columns.map(key => customerColumns.find(field => field.key === key))
+  ? issued.value.columns.map(key => columns.value.find(field => field.key === key))
   : fields.value)
 const printable = computed(() => fields.value.length > 0 && previewRows.value.length > 0 && previewRows.value.length <= maxPrintRows)
 const sealImage = computed(() => issued.value?.seal ? 'data:image/png;base64,' + issued.value.seal : '')
@@ -41,31 +52,55 @@ const request = (path, options) => props.request(path, { ...options, signal: con
 const printRequest = (path, options) => request(printPath + path, options)
 
 onBeforeUnmount(() => controller.abort())
-onMounted(loadCustomers)
+onMounted(loadRecords)
 
-async function loadCustomers() {
+async function readCustomers() {
+  const rows = await readRetailCatalog(request, operations + '/customers')
+  return rows.map(row => ({ ...row, status: row.linked ? '已关联' : row.prospect ? '潜在客户' : '直购客户' }))
+}
+
+async function loadRecords() {
   if (loading.value) return
   loading.value = true
   error.value = ''
+  records.value = []
   try {
-    records.value = await readRetailCatalog(request, operations + '/customers')
+    let keys = customers ? Object.keys(report.labels) : null
+    const rows = customers ? await readCustomers() : await readRetailCatalog(async path => {
+      const page = await request(path)
+      if (keys && keys.join() !== page.columns.join()) throw new Error('岗位权限已变更，请刷新表格。')
+      keys = page.columns
+      return page
+    }, tablePath)
+    columns.value = keys.map(key => ({ key, label: report.labels[key] }))
+    records.value = rows
   } catch (cause) { error.value = cause.message }
   finally { loading.value = false }
 }
 
 function applyFilters() {
-  filters.value = { search: search.value, type: customerType.value }
+  filters.value = { ...form.value }
+}
+
+function resetFilters() {
+  form.value = emptyFilters()
+  applyFilters()
+}
+
+function historyRows(selection) {
+  return selection.records ?? selection.customers ?? []
 }
 
 async function openPrint() {
   previewRows.value = matching.value
-  options.value = ['name', 'status']
+  options.value = [...report.defaults]
   stamp.value = false
   issued.value = null
   submission = undefined
   printError.value = ''
   stampLoading.value = true
   printDialog.value.showModal()
+  if (engineer) { stampLoading.value = false; return }
   try { settings.value = await printRequest('/settings') }
   catch (cause) {
     settings.value = { has_seal: false, can_stamp: false }
@@ -75,13 +110,13 @@ async function openPrint() {
 
 async function issue() {
   if (!printable.value || issuing.value || issued.value || stamp.value && !settings.value.can_stamp) return
-  const payload = { customer_ids: previewRows.value.map(row => row.id), columns: fields.value.map(field => field.key), stamp: stamp.value }
+  const payload = { [customers ? 'customer_ids' : 'ids']: previewRows.value.map(row => row.id), columns: fields.value.map(field => field.key), stamp: stamp.value }
   const key = JSON.stringify(payload)
   if (submission?.key !== key) submission = { key, id: newRequestId() }
   issuing.value = true
   printError.value = ''
   try {
-    issued.value = await printRequest('/documents', { method: 'POST', body: { ...payload, request_id: submission.id } })
+    issued.value = await request((customers ? printPath : tablePath) + '/documents', { method: 'POST', body: { ...payload, request_id: submission.id } })
   } catch (cause) { printError.value = cause.message }
   finally { issuing.value = false }
 }
@@ -90,18 +125,41 @@ async function print() {
   if (!issued.value || printing.value) return
   printing.value = true
   printError.value = ''
-  try { await printCustomerDocument(printContent.value, '客户信息-' + issued.value.reference.slice(0, 8)) }
+  try { await printDocument(printContent.value, report.title + '-' + issued.value.reference.slice(0, 8)) }
   catch { printError.value = '打印预览无法打开，请重试。' }
   finally { printing.value = false }
 }
 
-function exportCSV() {
-  const uri = URL.createObjectURL(new Blob([customerPrintCSV(fields.value.map(field => field.key), draftRows.value)], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = uri
-  link.download = '客户信息.csv'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(uri), 1000)
+async function exportCSV() {
+  if (issuing.value || !fields.value.length) return
+  issuing.value = true
+  printError.value = ''
+  try {
+    const selected = fields.value
+    const ids = previewRows.value.map(row => row.id)
+    const rows = []
+    if (customers) {
+      const fresh = new Map((await readCustomers()).map(row => [row.id, row]))
+      for (const id of ids) {
+        if (!fresh.has(id)) throw new Error('客户档案已变更，请刷新表格。')
+        rows.push(selected.map(field => fresh.get(id)[field.key] ?? ''))
+      }
+    } else {
+      // Recheck the current member's access on every chunk. Only download a complete export.
+      for (let i = 0; i < ids.length; i += maxPrintRows) {
+        const body = { ids: ids.slice(i, i + maxPrintRows), columns: selected.map(field => field.key) }
+        const data = await request(tablePath + '/export', { method: 'POST', body })
+        rows.push(...data.rows)
+      }
+    }
+    const uri = URL.createObjectURL(new Blob([businessCSV(selected, rows)], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = uri
+    link.download = report.title + '.csv'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(uri), 1000)
+  } catch (cause) { printError.value = cause.message }
+  finally { issuing.value = false }
 }
 
 async function refreshSeal() {
@@ -159,8 +217,8 @@ function changeSealAccess(event) {
   <div class="studio-title">
     <div class="studio-sheet-heading">
       <slot name="sidebar-toggle" />
-      <span class="studio-sheet-icon"><Users aria-hidden="true" /></span>
-      <div><h1>客户信息</h1><p class="studio-visibility">来自代理商客户档案 · 只读</p></div>
+      <span class="studio-sheet-icon"><component :is="icon" aria-hidden="true" /></span>
+      <div><h1>{{ report.title }}</h1><p class="studio-visibility">来自{{ report.description }} · 只读</p></div>
     </div>
     <div class="studio-actions">
       <button v-if="owner" type="button" @click="openSeal"><Stamp aria-hidden="true" />公章设置</button>
@@ -171,40 +229,48 @@ function changeSealAccess(event) {
   </div>
 
   <form class="customer-view-filters" @submit.prevent="applyFilters">
-    <label>查找客户<input v-model="search" type="search" placeholder="企业、联系人或备注"></label>
-    <label>客户关系<select v-model="customerType"><option value="">全部</option><option>已关联</option><option>潜在客户</option><option>直购客户</option></select></label>
+    <label>查找{{ report.title.slice(0, 2) }}<input v-model="form.search" type="search" :placeholder="report.placeholder"></label>
+    <label v-if="source === 'orders'">订单来源<select v-model="form.origin"><option value="">全部</option><option v-for="item in origins" :key="item">{{ item }}</option></select></label>
+    <label>{{ report.status }}<select v-model="form.status"><option value="">全部</option><option v-for="item in statuses" :key="item">{{ item }}</option></select></label>
+    <template v-if="report.date">
+      <label>{{ report.labels[report.date] }}从<input v-model="form.from" type="date" :max="form.to"></label>
+      <label>至<input v-model="form.to" type="date" :min="form.from"></label>
+    </template>
     <button type="submit">筛选</button>
-    <button type="button" :disabled="loading" @click="loadCustomers"><RefreshCw aria-hidden="true" />刷新</button>
+    <button type="button" @click="resetFilters">重置</button>
+    <button type="button" :disabled="loading" @click="loadRecords"><RefreshCw aria-hidden="true" />刷新</button>
+    <span v-if="!loading && !error" role="status">已筛选 {{ matching.length }} / {{ records.length }} 条</span>
   </form>
   <p v-if="error" class="studio-alert" role="alert">{{ error }}</p>
-  <p v-if="loading" class="table-message" role="status">正在读取客户档案…</p>
+  <p v-if="loading" class="table-message" role="status">正在读取{{ report.title }}…</p>
   <DataGrid v-else-if="matching.length" :key="gridKey" :source="gridSource" read-only studio />
-  <div v-else-if="!error" class="studio-empty">没有符合条件的客户记录。</div>
+  <div v-else-if="!error" class="studio-empty">没有符合条件的记录。</div>
 
   <dialog ref="printDialog" class="studio-dialog customer-print-dialog" aria-labelledby="customer-print-title"
     @cancel="issuing && $event.preventDefault()">
     <form class="studio-form" @submit.prevent="issue">
-      <h2 id="customer-print-title">{{ issued ? '客户信息打印版' : '导出与打印' }}</h2>
+      <h2 id="customer-print-title">{{ issued ? report.title + '打印版' : '导出与打印' }}</h2>
       <template v-if="!issued">
         <fieldset class="customer-print-fields" :disabled="issuing">
           <legend>导出列</legend>
-          <label v-for="column in customerColumns" :key="column.key"><input v-model="options" type="checkbox" :value="column.key">{{ column.label }}</label>
+          <label v-for="column in columns" :key="column.key"><input v-model="options" type="checkbox" :value="column.key">{{ column.label }}</label>
         </fieldset>
-        <p>当前筛选共 {{ previewRows.length }} 位客户，单次可生成 1,000 位客户的打印版。</p>
+        <p>当前筛选共 {{ previewRows.length }} 条，单次最多打印 1,000 条。</p>
         <label v-if="settings.can_stamp" class="customer-inline-check">
           <input v-model="stamp" type="checkbox" :disabled="issuing || stampLoading">加盖公司公章
         </label>
         <p v-else-if="stampLoading" role="status">正在检查用章权限…</p>
+        <p v-else-if="engineer">实施工程师可生成无章打印版。</p>
         <p v-else>{{ settings.has_seal ? '当前账号可生成无章打印版。' : '组织上传公章后，授权账号可生成带章打印版。' }}</p>
       </template>
       <div v-if="printColumns.length" class="print-preview-scroll" tabindex="0" aria-label="打印内容预览">
-        <section ref="printContent" class="customer-print-page">
+        <section ref="printContent" :style="{ '--preview-width': printColumns.length * 94 + 'px' }" class="customer-print-page">
           <header class="print-heading">
-            <h2>客户信息</h2>
+            <h2>{{ report.title }}</h2>
             <p>{{ issued?.organization ?? user.organization.name }}</p>
             <p v-if="issued" class="print-meta">{{ operationsTime(issued.created_at) }} · {{ issued.rows.length }} 条 · 编号 {{ issued.reference }}</p>
           </header>
-          <table aria-label="打印客户名单">
+          <table :aria-label="report.title + '打印预览'" >
             <thead><tr><th v-for="column in printColumns" :key="column.key" scope="col">{{ column.label }}</th></tr></thead>
             <tbody><tr v-for="(row, index) in printRows" :key="index">
               <td v-for="(value, column) in row" :key="column">{{ value || '—' }}</td>
@@ -249,17 +315,17 @@ function changeSealAccess(event) {
       <label v-if="settings.has_seal" class="customer-inline-check">
         <input type="checkbox" :checked="settings.consultant_can_stamp" :disabled="sealBusy"
           @change="changeSealAccess">
-        允许渠道顾问生成带章客户名单
+        允许销售顾问在客户、项目和订单表使用公章
       </label>
       <p v-if="sealError" class="studio-alert" role="alert">{{ sealError }}</p>
       <p v-if="sealNotice" role="status">{{ sealNotice }}</p>
       <section v-if="history.length" class="customer-print-history">
         <h3>最近生成的打印版</h3>
         <details v-for="item in history" :key="item.reference">
-          <summary>{{ operationsTime(item.created_at) }} · {{ item.username }} · {{ item.stamped ? '盖章' : '无章' }} · {{ item.selection.customers.length }} 位客户</summary>
+          <summary>{{ operationsTime(item.created_at) }} · {{ item.username }} · {{ item.stamped ? '盖章' : '无章' }} · {{ reports[item.selection.source || 'customers'].title }} · {{ historyRows(item.selection).length }} 条</summary>
           <p>编号 {{ item.reference }}</p>
-          <p>列 {{ item.selection.columns.map(key => customerColumns.find(column => column.key === key)?.label).join('、') }}</p>
-          <p>客户 {{ item.selection.customers.map(customer => customer.name).join('、') }}</p>
+          <p>列 {{ item.selection.columns.map(key => reports[item.selection.source || 'customers'].labels[key] ?? key).join('、') }}</p>
+          <p>记录 {{ historyRows(item.selection).map(record => record.name).join('、') }}</p>
         </details>
       </section>
       <footer><button type="button" :disabled="sealBusy" @click="sealDialog.close()">关闭</button></footer>
@@ -269,6 +335,7 @@ function changeSealAccess(event) {
 
 <style scoped>
 .customer-view-filters, .customer-print-settings-actions { display:flex; align-items:end; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.customer-view-filters span { color:var(--ui-ink-muted); align-self:center; font-size:12px; }
 .customer-view-filters label { display:grid; gap:3px; font-size:12px; }
 .customer-view-filters :is(input, select) { min-width:0; max-width:100%; min-height:34px; padding:5px 8px; border:1px solid var(--ui-border); border-radius:6px; background:var(--ui-surface); color:inherit; }
 .customer-view-filters button, .customer-print-settings-actions button { min-height:34px; white-space:nowrap; }
@@ -277,7 +344,7 @@ function changeSealAccess(event) {
 .customer-print-fields { display:flex; gap:6px 15px; flex-wrap:wrap; border:1px solid var(--ui-border); border-radius:6px; }
 .customer-print-dialog :is(.customer-print-fields label, .customer-inline-check) { display:inline-flex; gap:5px; align-items:center; }
 .print-preview-scroll { max-height:42dvh; min-height:90px; overflow:auto; padding:12px; background:var(--ui-surface-muted); border:1px solid var(--ui-border); border-radius:6px; }
-.customer-print-page { min-width:0; padding:14px; color:var(--ui-ink); background:var(--ui-surface); }
+.customer-print-page { min-width:var(--preview-width); padding:14px; color:var(--ui-ink); background:var(--ui-surface); }
 .customer-print-page .print-heading { margin-bottom:10px; }
 .customer-print-page table { min-width:0; table-layout:fixed; }
 .customer-print-page :is(th, td) { width:auto; padding:7px; border:1px solid var(--ui-border); white-space:pre-wrap; overflow-wrap:anywhere; vertical-align:top; }

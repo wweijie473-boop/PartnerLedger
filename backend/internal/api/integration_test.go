@@ -281,4 +281,5 @@ func TestOrganizationIsolation(t *testing.T) {
 	testProjectWorkspace(t, request, project.ID, dealer, customer, first, otherDealer)
 	testDealerFieldwork(t, db, cache, request, project.ID, dealerID, dealer, otherDealer, customer, first, password)
 	testAIReports(t, db, request, customer, project.ID, dealerID, orgIDs["other_dealer"], customerID, product.ManufacturerID)
+	testBusinessTables(t, db, request, dealerID, dealer, otherDealer, customer, first)
 }

@@ -41,6 +41,8 @@ type printCustomerName struct {
 }
 
 type customerPrintSelection struct {
+	Source    string              `json:"source,omitempty"`
+	Records   []printCustomerName `json:"records,omitempty"`
 	Columns   []string            `json:"columns"`
 	Customers []printCustomerName `json:"customers"`
 }
@@ -271,9 +273,16 @@ func (s server) issueCustomerPrint(c *gin.Context) {
 		rows = append(rows, customerPrintCells(customer, input.Columns))
 		names = append(names, printCustomerName{ID: id, Name: customer.Name})
 	}
-	// The audit retains customer names and scope, but not contact details or remarks.
-	entry := dealerCustomerPrint{OrganizationID: org, RequestID: input.RequestID, CreatedBy: actor.ID,
-		CreatedAt: time.Now().UTC(), Selection: customerPrintSelection{Columns: input.Columns, Customers: names}}
+	s.recordBusinessPrint(c, input.RequestID, input, rows, image, customerPrintSelection{Columns: input.Columns, Customers: names})
+}
+
+// Retain the scope of the generated document without storing its financial or contact fields.
+func (s server) recordBusinessPrint(c *gin.Context, requestID string, input any, rows [][]string, image []byte, selection customerPrintSelection) {
+	actor := principal(c)
+	org := actor.OrganizationID
+	db := s.db.WithContext(c.Request.Context())
+	entry := dealerCustomerPrint{OrganizationID: org, RequestID: requestID, CreatedBy: actor.ID,
+		CreatedAt: time.Now().UTC(), Selection: selection}
 	if len(image) > 0 {
 		entry.SealDigest = printDigest(image)
 	}
@@ -290,7 +299,7 @@ func (s server) issueCustomerPrint(c *gin.Context) {
 	}
 	// MySQL implements DO NOTHING as a self-assignment. Reading the stored row also covers clients using FOUND_ROWS.
 	var stored dealerCustomerPrint
-	err = db.Where("organization_id = ? AND request_id = ?", org, input.RequestID).Take(&stored).Error
+	err = db.Where("organization_id = ? AND request_id = ?", org, requestID).Take(&stored).Error
 	if err != nil {
 		retailRespond(c, nil, err)
 		return
@@ -300,7 +309,7 @@ func (s server) issueCustomerPrint(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, "success", gin.H{"reference": stored.RequestID, "organization": actor.Organization.Name,
-		"created_at": stored.CreatedAt, "columns": input.Columns, "rows": rows, "seal": image})
+		"created_at": stored.CreatedAt, "columns": selection.Columns, "rows": rows, "seal": image})
 }
 
 func printDigest(payload []byte) string {

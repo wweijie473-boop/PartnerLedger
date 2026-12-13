@@ -154,6 +154,11 @@ func actionsFor(p channelProject, role string, state commercialState, today stri
 	return commercialActions(p, role, state, today)
 }
 
+// ResellerStageLabel keeps reports and the reseller project list on the same vocabulary.
+func ResellerStageLabel(stage string) string {
+	return stageLabels[visibleStage(stage, data.Reseller)]
+}
+
 func visibleStage(stage, role string) string {
 	switch role {
 	case data.Customer:
