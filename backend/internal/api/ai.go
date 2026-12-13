@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/ai"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/channel"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
 )
 
@@ -54,7 +55,7 @@ func (s server) routeWorkspace(c *gin.Context) {
 
 func (s server) chatWorkspace(c *gin.Context) {
 	actor := principal(c)
-	if actor.Organization.Kind != data.Reseller {
+	if !dealerAIAllowed(actor) {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
 	}
@@ -94,7 +95,11 @@ func (s server) chatWorkspace(c *gin.Context) {
 		aiWorkspaceResult(c, nil, ai.ErrUnavailable)
 		return
 	}
-	snapshot := s.buildDealerSnapshot(c.Request.Context(), actor)
+	snapshot, err := s.buildDealerSnapshot(c.Request.Context(), actor)
+	if err != nil {
+		respond(c, http.StatusServiceUnavailable, "dependencies_unavailable", nil)
+		return
+	}
 	result, err := chatter.ChatWorkspace(c.Request.Context(), snapshot, input.Messages)
 	workspaceModelResult(c, input.Provider, result, err)
 }
@@ -102,7 +107,7 @@ func (s server) chatWorkspace(c *gin.Context) {
 func (s server) streamWorkspace(c *gin.Context) {
 	actor := principal(c)
 	kind := actor.Organization.Kind
-	if kind != data.Reseller && kind != data.Manufacturer && kind != data.Customer {
+	if !dealerAIAllowed(actor) && kind != data.Manufacturer && kind != data.Customer {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
 	}
@@ -239,88 +244,40 @@ func (s server) streamWorkspace(c *gin.Context) {
 	}
 }
 
-func (s server) buildDealerSnapshot(ctx context.Context, actor data.User) string {
+func dealerAIAllowed(actor data.User) bool {
+	return actor.Organization.Kind == data.Reseller && (actor.MemberRole == data.RoleOwner || actor.MemberRole == data.RoleConsultant)
+}
+
+// Both chat modes must apply the same member permissions before sending data to a model.
+func (s server) buildDealerSnapshot(ctx context.Context, actor data.User) (string, error) {
+	if !dealerAIAllowed(actor) {
+		return "", channel.ErrForbidden
+	}
 	var b strings.Builder
-	today := time.Now().In(chinaTime).Format(time.DateOnly)
-	fmt.Fprintf(&b, "当前日期：%s | 代理商组织：%s（经办人：%s）\n", today, actor.Organization.Name, actor.Username)
-
-	if s.db != nil {
-		dealer := actor.OrganizationID
-		customers := make([]operationsCustomer, 0)
-		_ = s.db.WithContext(ctx).Raw(`
-			SELECT * FROM (
-				SELECT CONCAT('o', org.id) AS id, org.name, COALESCE(profile.contact, '') AS contact,
-					COALESCE(profile.note, '') AS note, link.customer_id IS NOT NULL AS linked, FALSE AS prospect
-				FROM (`+dealerCustomerOrganizations+`) known
-				JOIN pl_organizations org ON org.id = known.customer_id
-				LEFT JOIN pl_channel_links link ON link.customer_id = org.id AND link.reseller_id = ?
-				LEFT JOIN pl_dealer_customer_profiles profile ON profile.customer_id = org.id AND profile.reseller_id = ?
-				UNION ALL
-				SELECT CONCAT('p', id), prospect_name, contact, note, FALSE, TRUE
-				FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL
-			) customers ORDER BY id LIMIT 40`,
-			dealer, dealer, dealer, dealer, dealer).Scan(&customers).Error
-
-		fmt.Fprintf(&b, "\n【1. 客户档案明细（共 %d 家）】\n", len(customers))
-		for _, cust := range customers {
-			tag := "直购客户"
-			if cust.Linked {
-				tag = "已关联签约客户"
-			} else if cust.Prospect {
-				tag = "潜在跟进客户"
-			}
-			fmt.Fprintf(&b, "- %s [%s] | 联系人：%s | 服务与需求备注：%s\n",
-				cust.Name, tag, fallbackDash(cust.Contact), fallbackDash(cust.Note))
-		}
-
-		renewals := make([]renewalEntry, 0)
-		if s.db.WithContext(ctx).Raw(`
-			SELECT orders.id, orders.id AS order_id, client.name AS customer, orders.product_name, orders.product_version,
-				orders.source, orders.quantity, orders.paid_at, DATE_FORMAT(orders.renewal_due_on, '%Y-%m-%d') AS due_at,
-				COALESCE(followup.note, '') AS note, followup.contacted_at
-			FROM pl_retail_orders orders JOIN pl_organizations client ON client.id = orders.customer_id
-			LEFT JOIN pl_dealer_renewal_notes followup ON orders.id = followup.order_id
-			WHERE orders.reseller_id = ? AND orders.renewal_due_on IS NOT NULL
-			ORDER BY orders.renewal_due_on ASC LIMIT 25`, dealer).Scan(&renewals).Error == nil && len(renewals) > 0 {
-			fmt.Fprintf(&b, "\n【2. 已购年度授权与续费台账（共 %d 笔）】\n", len(renewals))
-			for _, r := range renewals {
-				fmt.Fprintf(&b, "- 订单#%d | 客户：%s | 产品：%s %s × %d套 | 购买日：%s | 到期日：%s | 续费回访备注：%s\n",
-					r.OrderID, r.Customer, r.ProductName, r.ProductVersion, r.Quantity,
-					r.PaidAt.In(chinaTime).Format(time.DateOnly), r.DueAt, fallbackDash(r.Note))
-			}
-		}
-
-		var totals operationsTotals
-		if s.db.WithContext(ctx).Raw(`
-			SELECT (SELECT COUNT(*) FROM (`+dealerCustomerOrganizations+`) known)
-				+ (SELECT COUNT(*) FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL) AS customers,
-				COUNT(*) AS orders, COUNT(CASE WHEN source = 'promotion' THEN 1 END) AS promotion_orders,
-				COUNT(CASE WHEN renewal_due_on BETWEEN ? AND DATE_ADD(?, INTERVAL 30 DAY) THEN 1 END) AS renewals_30_days,
-				COALESCE(SUM(CASE WHEN status = 'settlement' THEN `+retailCommissionCents+` ELSE 0 END), 0) AS pending_commission_cents,
-				(SELECT COUNT(*) FROM pl_channel_service_tickets WHERE reseller_id = ? AND status <> 'closed') AS open_tickets
-			FROM pl_retail_orders WHERE reseller_id = ?`,
-			dealer, dealer, dealer, today, today, dealer, dealer).Scan(&totals).Error == nil {
-			fmt.Fprintf(&b, "\n【3. 经营统计汇总】直购订单 %d 笔，待结佣金 %.2f 元，30天内到期续费 %d 笔，未关闭服务工单 %d 单。\n",
-				totals.Orders, float64(totals.PendingCommissionCents)/100.0, totals.Renewals30Days, totals.OpenTickets)
-		}
+	fmt.Fprintf(&b, "当前日期：%s | 代理商组织：%s（经办人：%s）\n", time.Now().In(chinaTime).Format(time.DateOnly), actor.Organization.Name, actor.Username)
+	customers, err := s.toolQueryCustomers(ctx, actor, "", "", 0)
+	if err != nil {
+		return "", err
 	}
-
-	if page, err := s.channel.List(ctx, actor, 0, 20); err == nil {
-		fmt.Fprintf(&b, "\n【4. 协作项目列表（共 %d 个）】\n", len(page.Items))
-		for _, p := range page.Items {
-			custName := ""
-			if p.CustomerName != nil {
-				custName = *p.CustomerName
-			}
-			todoTag := ""
-			if p.IsTodo {
-				todoTag = "【待我处理】"
-			}
-			fmt.Fprintf(&b, "- 项目#%s %s（客户：%s）| 阶段：%s %s | 下一步：%s\n",
-				p.ID, p.Title, fallbackDash(custName), p.StageLabel, todoTag, p.NextStep)
-		}
+	b.WriteString(customers + "\n")
+	renewals, err := s.aiRenewals(ctx, actor, "", 25)
+	if err != nil {
+		return "", err
 	}
-	return b.String()
+	b.WriteString(renewals)
+	if canAccessResellerFinance(actor) {
+		overview, err := s.toolBusinessOverview(ctx, actor)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(overview)
+	}
+	projects, err := s.toolQueryProjects(ctx, actor, "", "")
+	if err != nil {
+		return "", err
+	}
+	b.WriteString(projects)
+	return b.String(), nil
 }
 
 func fallbackDash(value string) string {
@@ -373,7 +330,7 @@ type workspaceTextInput struct {
 
 func readAIWorkspaceText(c *gin.Context) (workspaceTextInput, bool) {
 	var input workspaceTextInput
-	if principal(c).Organization.Kind != data.Reseller {
+	if !dealerAIAllowed(principal(c)) {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return input, false
 	}

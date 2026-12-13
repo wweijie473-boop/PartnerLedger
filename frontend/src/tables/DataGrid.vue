@@ -618,7 +618,8 @@ onBeforeUnmount(() => {
       </div>
       <div class="grid-footer"><span>{{ rowCount.toLocaleString() }} 行 · {{ sheet.columns.length }} 列</span>
         <span v-if="!rowCount">当前视图无匹配行</span>
-        <span>双击编辑 · Shift 扩选 · 支持从 Excel 粘贴</span></div>
+        <span v-if="editable">双击编辑 · Shift 扩选 · 支持从 Excel 粘贴</span>
+        <span v-else>只读 · Shift 扩选 · 可复制所选内容</span></div>
       <GridSearch v-if="source.search" ref="searchDialog" :search="source.search" :prepare="flush" :replace="replaceMatches"
         :can-edit="editable" @locate="locateMatch" />
     </template>

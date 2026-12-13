@@ -534,7 +534,7 @@ function openOpportunity(id = '', projectId = '') {
     <LiveOpportunities v-else-if="view === 'opportunities' && isDealer" :key="navigationRevision" :request="authenticated" :scope="organization.id + ':' + user.id" :project-id="captureProject" :capture="!!captureProject" @project="openProject" />
     <ManufacturerStorefront v-else-if="view === 'storefront' && isManufacturer" :request="authenticated" @navigate="navigate" />
     <ProductCatalog v-else-if="view === 'catalog' && entry !== 'customer'" :request="authenticated" :is-manufacturer="isManufacturer" />
-    <AiWorkspace v-else-if="view === 'requirement' && isDealer" :key="navigationRevision" :request="authenticated"
+    <AiWorkspace v-else-if="view === 'requirement' && isDealer && memberRole !== 'ENGINEER'" :key="navigationRevision + ':' + memberRole" :member-role="memberRole" :request="authenticated"
       :initial-project="aiProject" :organization-id="organization.id" :user-id="user.id" :organization-name="organization.name" :badges="badgeState"
       @open-project="id => openProject(id)" @open-projects="navigate('projects')"
       @open-opportunity="(id, projectId) => openOpportunity(id, projectId)"

@@ -87,6 +87,15 @@ func (s server) registerDealerOperations(group *gin.RouterGroup) {
 		c.Next()
 	})
 	group.GET("/overview", s.dealerOverview)
+	// Customer records and renewals are not part of the engineer workspace.
+	group.Use(func(c *gin.Context) {
+		if principal(c).EffectiveRole() == data.RoleEngineer {
+			respond(c, http.StatusForbidden, "forbidden", nil)
+			c.Abort()
+			return
+		}
+		c.Next()
+	})
 	group.GET("/customers", s.dealerCustomers)
 	group.POST("/customers", s.saveDealerCustomer)
 	group.PUT("/customers/:id", s.saveDealerCustomer)
@@ -111,10 +120,14 @@ func (s server) dealerOverview(c *gin.Context) {
 		respond(c, http.StatusForbidden, "forbidden", nil)
 		return
 	}
-	dealer := actor.OrganizationID
+	totals, err := dealerTotals(s.db.WithContext(c.Request.Context()), actor.OrganizationID)
+	retailRespond(c, totals, err)
+}
+
+func dealerTotals(db *gorm.DB, dealer uint64) (operationsTotals, error) {
 	today := time.Now().In(chinaTime).Format(time.DateOnly)
 	var totals operationsTotals
-	err := s.db.WithContext(c.Request.Context()).Raw(`
+	err := db.Raw(`
 		SELECT (SELECT COUNT(*) FROM (`+dealerCustomerOrganizations+`) known)
 			+ (SELECT COUNT(*) FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL) AS customers,
 			COUNT(*) AS orders, COUNT(CASE WHEN source = 'promotion' THEN 1 END) AS promotion_orders,
@@ -123,7 +136,7 @@ func (s server) dealerOverview(c *gin.Context) {
 			(SELECT COUNT(*) FROM pl_channel_service_tickets WHERE reseller_id = ? AND status <> 'closed') AS open_tickets
 		FROM pl_retail_orders WHERE reseller_id = ?`,
 		dealer, dealer, dealer, today, today, dealer, dealer).Scan(&totals).Error
-	retailRespond(c, totals, err)
+	return totals, err
 }
 
 func (s server) dealerCustomers(c *gin.Context) {

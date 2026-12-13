@@ -15,6 +15,12 @@ export const workspaceSkills = Object.freeze({
   project_status: '查询项目进展与待办',
 })
 
+const ownerSkills = new Set(['sales_quote', 'place_order', 'remind_commission', 'apply_invoice', 'query_operations'])
+
+export function canUseDealerSkill(memberRole = 'OWNER', intent) {
+  return memberRole === 'OWNER' || (memberRole === 'CONSULTANT' && !ownerSkills.has(intent))
+}
+
 export const skillShortcuts = Object.freeze([
   {
     id: 'submit_inquiry',

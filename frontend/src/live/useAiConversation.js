@@ -6,7 +6,7 @@ import { createWorkflowJournal } from './aiWorkflowJournal.js'
 import { createAiSessionStore } from './aiChatSessions.js'
 import { streamWorkspaceChat } from './aiStreamClient.js'
 import { inquirySummary } from './aiInquiry.js'
-import { routeLocalWorkspace, skillShortcuts, workspaceSkills } from './aiSkillCatalog.js'
+import { canUseDealerSkill, routeLocalWorkspace, skillShortcuts, workspaceSkills } from './aiSkillCatalog.js'
 import {
   applyMarkupToApproval, canInquire, hasAnyRequirement, inquiryStepsPreview, normalizeRequirement,
   prepareAcceptanceSkill, prepareInquirySkill, preparePlaceOrderSkill, prepareSalesQuoteSkill,
@@ -31,7 +31,9 @@ export function useAiConversation(props, log) {
   const get = path => props.request(path, options)
   const post = (path, body, timeout) => props.request(path, { ...options, method: 'POST', body, timeout })
 
-  const sessionScope = `${props.organizationId}:${props.userId}`
+  // Keep legacy history for owners only. A demotion must not restore privileged turns or pending actions.
+  const accountScope = `${props.organizationId}:${props.userId}`
+  const sessionScope = !props.memberRole || props.memberRole === 'OWNER' ? accountScope : accountScope + ':' + props.memberRole
   const sessionStore = createAiSessionStore(sessionScope, props.storage)
   const initialStore = sessionStore.loadInitial(props.initialProject || '')
 
@@ -215,7 +217,7 @@ export function useAiConversation(props, log) {
     },
   }
 
-  const journalKey = `partnerledger-ai-workflow:${props.organizationId}:${props.userId}`
+  const journalKey = `partnerledger-ai-workflow:${sessionScope}`
   const journal = createWorkflowJournal(journalKey, stepHandlers, props.storage)
   const pendingWrite = computed(() => journal.state.job)
   const recoveryError = computed(() => journal.state.error)
@@ -518,6 +520,10 @@ export function useAiConversation(props, log) {
   }
 
   async function openSkillByRoute(route, text, { manual = false, provider = null } = {}) {
+    if (!canUseDealerSkill(props.memberRole, route.intent)) {
+      say('当前岗位无权办理此项业务，请联系组织主管。')
+      return
+    }
     working.value = '正在读取业务数据'
     if (route.intent === 'query_customers') {
       const summary = await readCustomersSummary(ctx)

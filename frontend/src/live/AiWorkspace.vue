@@ -11,19 +11,22 @@ import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { shouldSendOnEnter, useAiWorkspacePreferences } from './aiWorkspacePreferences.js'
 import { ACCEPTED_ATTACHMENT_TYPES, useAiAttachment } from './useAiAttachment.js'
 import { useAiComposerDrafts } from './useAiComposerDrafts.js'
-import { skillShortcuts, useAiConversation, workspaceSkills } from './useAiConversation.js'
+import { skillShortcuts as allShortcuts, useAiConversation, workspaceSkills } from './useAiConversation.js'
+import { canUseDealerSkill } from './aiSkillCatalog.js'
 import { useVoiceInput } from './useVoiceInput.js'
 
 const props = defineProps({
   request: Function,
   organizationId: String,
   userId: String,
+  memberRole: { type: String, required: true },
   organizationName: { type: String, default: '' },
   initialProject: { type: String, default: '' },
   badges: { type: Object, default: null },
 })
 const emit = defineEmits(['open-project', 'open-projects', 'open-opportunity', 'navigate'])
 
+const skillShortcuts = computed(() => allShortcuts.filter(skill => canUseDealerSkill(props.memberRole, skill.id)))
 const log = ref(null)
 const composerInput = ref(null)
 const workspaceActions = ref(null)

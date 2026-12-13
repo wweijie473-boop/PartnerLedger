@@ -104,7 +104,15 @@ body:has(.pl-header) { min-width: 0; }
     to { opacity: 1; transform: translateY(0); }
   }
 }
-@media(max-width:1020px) { .pl-product-name { display: none; } }
+@media(max-width:1200px) { .pl-product-name { display: none; } }
+@media(min-width:761px) and (max-width:1000px) {
+  .pl-bar { grid-template: "brand primary utility account" auto "search search search search" auto / auto 1fr auto auto; gap: 2px 8px; padding-block: 4px 6px; }
+  .pl-main-nav { gap: 0; }
+  .pl-main-nav .pl-nav-button { padding-inline: 5px; }
+  .pl-search { width: 100%; }
+  .pl-search-field { border-color: var(--ui-border); }
+  .pl-search-panel { left: 0; right: auto; }
+}
 @media(max-width:760px) {
   .pl-header { position: relative; }
   .pl-bar {

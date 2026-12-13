@@ -518,6 +518,13 @@ test('客户信息查询、经营汇总查询与多轮自由对话直接返回�
   assert.equal(reloaded.turns.value.length, 4, '刷新重进后自动恢复上次活跃对话')
   scopeReload.stop()
 
+  const restricted = effectScope()
+  const consultant = restricted.run(() => useAiConversation({
+    request: mockLiveRequest, organizationId: '236', userId: '1', memberRole: 'CONSULTANT', storage,
+  }, { value: null }))
+  assert.equal(consultant.turns.value.length, 0, '降权后不恢复主管会话')
+  restricted.stop()
+
   const scopeOtherUser = effectScope()
   const otherUser = scopeOtherUser.run(() => useAiConversation({
     request: mockLiveRequest,

@@ -290,7 +290,7 @@ test('workspace pages, filters and detail refresh fetch only the requested slice
   const input = Array.from({ length: 22 }, (_, index) => ({ id: String(index + 1), title: `项目样例 ${index + 1}`, stage: 'requested', revision: 1 }))
   const api = await mockProjectAPI(context, input)
   await login(page, 'dealer_a')
-  const rows = page.getByRole('list', { name: '项目列表' }).getByRole('button')
+  const rows = page.getByRole('table', { name: '项目列表' }).getByRole('button')
   await expect(rows).toHaveCount(20)
   await expect(page.getByRole('button', { name: '全部项目 22' })).toBeVisible()
   await page.getByRole('button', { name: '下一页' }).click()

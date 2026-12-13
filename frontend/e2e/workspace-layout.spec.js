@@ -81,10 +81,15 @@ test('site search fits its full placeholder before and after focus', async ({ pa
   await setupDealerSession(page)
   const search = page.getByRole('searchbox', { name: '搜索站内功能' })
   for (const path of ['/', '/login/dealer']) {
-    for (const width of [1440, 1021, 941, 761, 320]) {
+    for (const width of [1440, 1201, 1021, 941, 901, 761, 760, 320]) {
       await page.setViewportSize({ width, height: 850 })
       await page.goto(path)
-      await expect(search).toHaveCSS('font-size', '12px')
+      const compactHome = path === '/' && width <= 760
+      if (compactHome) {
+        await page.getByRole('button', { name: '打开导航菜单' }).click()
+      }
+      await expect(search).toBeVisible()
+      await expect(search).toHaveCSS('font-size', compactHome ? '16px' : '12px')
       const { available, required } = await search.evaluate(field => {
         const style = getComputedStyle(field)
         const context = document.createElement('canvas').getContext('2d')

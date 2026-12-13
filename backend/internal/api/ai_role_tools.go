@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/catalog"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/channel"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
 )
 
@@ -64,30 +65,40 @@ func (s server) toolVendorOverview(ctx context.Context, actor data.User) (string
 	today := time.Now().In(chinaTime).Format(time.DateOnly)
 	fmt.Fprintf(&b, "日期：%s | 软件厂商：%s\n", today, actor.Organization.Name)
 
-	if list, err := s.channel.List(ctx, actor, 0, 50); err == nil {
-		todo := 0
-		for _, item := range list.Items {
-			if item.IsTodo {
-				todo++
-			}
-		}
-		fmt.Fprintf(&b, "渠道询价项目总数：%d 个（其中待我厂回复报价或供货 %d 个）\n", len(list.Items), todo)
+	page, err := s.channel.Workspace(ctx, actor, channel.ProjectWorkspaceQuery{Scope: "all", Limit: 1})
+	if err != nil {
+		return "", err
 	}
+	fmt.Fprintf(&b, "渠道询价项目总数：%d 个（其中待我厂回复报价或供货 %d 个）\n", page.Counts.All, page.Counts.Mine)
 	if s.db != nil {
 		maker := actor.OrganizationID
 		var prodCount, pubCount, paymentOrders, settlementOrders, pendingFinance, openTickets int64
 		var settlementCents uint64
-		_ = s.db.WithContext(ctx).Model(&data.Product{}).Where("manufacturer_id = ?", maker).Count(&prodCount).Error
-		_ = s.db.WithContext(ctx).Model(&data.Product{}).Where("manufacturer_id = ? AND published = TRUE", maker).Count(&pubCount).Error
-		_ = s.db.WithContext(ctx).Table("pl_retail_orders").Where("manufacturer_id = ? AND status = 'payment'", maker).Count(&paymentOrders).Error
-		_ = s.db.WithContext(ctx).Table("pl_retail_orders").Where("manufacturer_id = ? AND status = 'settlement'", maker).Count(&settlementOrders).Error
-		_ = s.db.WithContext(ctx).Table("pl_retail_orders").
+		if err := s.db.WithContext(ctx).Model(&data.Product{}).Where("manufacturer_id = ?", maker).Count(&prodCount).Error; err != nil {
+			return "", err
+		}
+		if err := s.db.WithContext(ctx).Model(&data.Product{}).Where("manufacturer_id = ? AND published = TRUE", maker).Count(&pubCount).Error; err != nil {
+			return "", err
+		}
+		if err := s.db.WithContext(ctx).Table("pl_retail_orders").Where("manufacturer_id = ? AND status = 'payment'", maker).Count(&paymentOrders).Error; err != nil {
+			return "", err
+		}
+		if err := s.db.WithContext(ctx).Table("pl_retail_orders").Where("manufacturer_id = ? AND status = 'settlement'", maker).Count(&settlementOrders).Error; err != nil {
+			return "", err
+		}
+		if err := s.db.WithContext(ctx).Table("pl_retail_orders").
 			Where("manufacturer_id = ? AND status = 'settlement'", maker).
-			Select("COALESCE(SUM(" + retailCommissionCents + "), 0)").Scan(&settlementCents).Error
-		_ = s.db.WithContext(ctx).Table("pl_channel_finance_requests").
-			Where("manufacturer_id = ? AND status IN ('pending', 'requested')", maker).Count(&pendingFinance).Error
-		_ = s.db.WithContext(ctx).Table("pl_channel_service_tickets").
-			Where("manufacturer_id = ? AND status = 'open'", maker).Count(&openTickets).Error
+			Select("COALESCE(SUM(" + retailCommissionCents + "), 0)").Scan(&settlementCents).Error; err != nil {
+			return "", err
+		}
+		if err := s.db.WithContext(ctx).Table("pl_channel_finance_requests").
+			Where("manufacturer_id = ? AND status IN ('pending', 'requested')", maker).Count(&pendingFinance).Error; err != nil {
+			return "", err
+		}
+		if err := s.db.WithContext(ctx).Table("pl_channel_service_tickets").
+			Where("manufacturer_id = ? AND status = 'open'", maker).Count(&openTickets).Error; err != nil {
+			return "", err
+		}
 
 		fmt.Fprintf(&b, "本厂产品：%d 款（已发布 %d 款） | 待确认收款直购单：%d 笔 | 待结算佣金：%d 笔（共 %.2f 元） | 待办财务申请：%d 笔 | 待回复渠道工单：%d 张\n",
 			prodCount, pubCount, paymentOrders, settlementOrders, float64(settlementCents)/100.0, pendingFinance, openTickets)
@@ -123,7 +134,7 @@ func (s server) toolVendorInquiries(ctx context.Context, actor data.User, projec
 		return b.String(), nil
 	}
 
-	page, err := s.channel.List(ctx, actor, 0, 50)
+	page, total, err := s.channel.ProjectReport(ctx, actor, "")
 	if err != nil {
 		return "", err
 	}
@@ -131,7 +142,7 @@ func (s server) toolVendorInquiries(ctx context.Context, actor data.User, projec
 		return "当前暂无收到代理商提交的渠道询价。", nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "共收到 %d 个渠道询价/采购项目：\n", len(page.Items))
+	fmt.Fprintf(&b, "共收到 %d 个渠道询价/采购项目，展示 %d 个：\n", total, len(page.Items))
 	for _, item := range page.Items {
 		todo := ""
 		if item.IsTodo {
@@ -153,7 +164,7 @@ func (s server) toolVendorProducts(ctx context.Context, actor data.User) (string
 	}
 	type row struct {
 		data.Product      `gorm:"embedded"`
-		catalog.Knowledge `gorm:"embedded"`
+		catalog.Knowledge `json:"knowledge" gorm:"embedded;embeddedPrefix:knowledge_"`
 		UnitCents         *uint64 `gorm:"column:unit_cents"`
 		CommissionBPS     *uint32 `gorm:"column:commission_bps"`
 		OfferActive       *bool   `gorm:"column:offer_active"`
@@ -161,7 +172,7 @@ func (s server) toolVendorProducts(ctx context.Context, actor data.User) (string
 	}
 	var rows []row
 	err := s.db.WithContext(ctx).Table("pl_products").
-		Select("pl_products.*, k.category, k.modules, k.deployment_modes, k.license_minimum, k.license_maximum, k.license_note, k.sources, o.unit_cents, o.commission_bps, o.active AS offer_active, o.annual").
+		Select(catalog.ProductKnowledgeColumns+", o.unit_cents, o.commission_bps, o.active AS offer_active, o.annual").
 		Joins("LEFT JOIN pl_product_knowledge_profiles k ON k.product_id = pl_products.id").
 		Joins("LEFT JOIN pl_retail_offers o ON o.product_id = pl_products.id").
 		Where("pl_products.manufacturer_id = ?", actor.OrganizationID).
@@ -209,22 +220,19 @@ func (s server) toolVendorOrders(ctx context.Context, actor data.User, statusFil
 	if s.db == nil {
 		return "数据库未连接", nil
 	}
-	orders := make([]retailOrderRow, 0)
-	q := s.db.WithContext(ctx).Table("pl_retail_orders AS orders").
-		Select("orders.*, maker.name AS manufacturer, partner.name AS reseller, client.name AS customer").
-		Joins("JOIN pl_organizations AS maker ON maker.id = orders.manufacturer_id").
-		Joins("JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
-		Joins("JOIN pl_organizations AS client ON client.id = orders.customer_id").
-		Where("orders.manufacturer_id = ?", actor.OrganizationID)
+	var orders []aiOrder
+	q := aiOrderQuery(s.db.WithContext(ctx), actor)
 	if statusFilter != "" && statusFilter != "all" {
 		q = q.Where("orders.status = ?", statusFilter)
 	}
-	_ = q.Order("orders.id DESC").Limit(40).Scan(&orders).Error
+	if err := q.Order("orders.id DESC").Limit(40).Scan(&orders).Error; err != nil {
+		return "", err
+	}
 	if len(orders) == 0 {
 		return "当前无符合条件的直购订单。", nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "直购/代客订单明细（共 %d 笔）：\n", len(orders))
+	fmt.Fprintf(&b, "直购/代客订单明细（共 %d 笔，展示 %d 笔）：\n", orders[0].Matches, len(orders))
 	for _, o := range orders {
 		total := float64(o.UnitCents*uint64(o.Quantity)) / 100.0
 		comm := float64((o.UnitCents*uint64(o.Quantity)*uint64(o.CommissionBPS)+5000)/10000) / 100.0
@@ -242,43 +250,49 @@ func (s server) toolVendorFinanceAndTickets(ctx context.Context, actor data.User
 	var b strings.Builder
 
 	finances := make([]struct {
-		channelFinanceRequest
-		ResellerName string `gorm:"column:reseller_name"`
+		Request      channelFinanceRequest `gorm:"embedded"`
+		ResellerName string                `gorm:"column:reseller_name"`
 	}, 0)
-	_ = s.db.WithContext(ctx).Table("pl_channel_finance_requests AS f").
+	if err := s.db.WithContext(ctx).Table("pl_channel_finance_requests AS f").
 		Select("f.*, org.name AS reseller_name").
 		Joins("JOIN pl_organizations AS org ON org.id = f.reseller_id").
-		Where("f.manufacturer_id = ?", maker).Order("f.id DESC").Limit(25).Scan(&finances).Error
+		Where("f.manufacturer_id = ?", maker).Order("f.id DESC").Limit(25).Scan(&finances).Error; err != nil {
+		return "", err
+	}
 
-	b.WriteString("【代理商财务申请（预存 / 开票 / 服务费报销）】\n")
+	b.WriteString("【代理商财务申请，最多展示最近 25 条】\n")
 	if len(finances) == 0 {
 		b.WriteString("- 暂无财务申请记录。\n")
 	}
-	for _, f := range finances {
+	for _, row := range finances {
+		f := row.Request
 		orderRef := ""
 		if f.OrderID != nil {
 			orderRef = fmt.Sprintf("关联订单#%d ", *f.OrderID)
 		}
 		fmt.Fprintf(&b, "- 申请#%d | 代理商：%s | 类型：%s | 状态：%s | 金额：%.2f元 | %s抬头/凭证：%s\n",
-			f.ID, f.ResellerName, f.Kind, f.Status, float64(f.AmountCents)/100.0, orderRef, fallbackDash(f.Title))
+			f.ID, row.ResellerName, f.Kind, f.Status, float64(f.AmountCents)/100.0, orderRef, fallbackDash(f.Title))
 	}
 
 	tickets := make([]struct {
-		channelServiceTicket
-		ResellerName string `gorm:"column:reseller_name"`
+		Ticket       channelServiceTicket `gorm:"embedded"`
+		ResellerName string               `gorm:"column:reseller_name"`
 	}, 0)
-	_ = s.db.WithContext(ctx).Table("pl_channel_service_tickets AS t").
+	if err := s.db.WithContext(ctx).Table("pl_channel_service_tickets AS t").
 		Select("t.*, org.name AS reseller_name").
 		Joins("JOIN pl_organizations AS org ON org.id = t.reseller_id").
-		Where("t.manufacturer_id = ?", maker).Order("t.id DESC").Limit(25).Scan(&tickets).Error
+		Where("t.manufacturer_id = ?", maker).Order("t.id DESC").Limit(25).Scan(&tickets).Error; err != nil {
+		return "", err
+	}
 
-	b.WriteString("\n【渠道售后服务工单】\n")
+	b.WriteString("\n【渠道售后服务工单，最多展示最近 25 条】\n")
 	if len(tickets) == 0 {
 		b.WriteString("- 暂无渠道售后工单。\n")
 	}
-	for _, t := range tickets {
+	for _, row := range tickets {
+		t := row.Ticket
 		fmt.Fprintf(&b, "- 工单#%d《%s》[状态：%s, 版本号：%d] | 代理商：%s | 分类：%s | 问题详情：%s\n",
-			t.ID, t.Subject, t.Status, t.Revision, t.ResellerName, t.Category, t.Detail)
+			t.ID, t.Subject, t.Status, t.Revision, row.ResellerName, t.Category, t.Detail)
 	}
 	return b.String(), nil
 }
@@ -315,7 +329,7 @@ func (s server) toolCustomerProjects(ctx context.Context, actor data.User, proje
 		return b.String(), nil
 	}
 
-	page, err := s.channel.List(ctx, actor, 0, 50)
+	page, total, err := s.channel.ProjectReport(ctx, actor, "")
 	if err != nil {
 		return "", err
 	}
@@ -323,7 +337,7 @@ func (s server) toolCustomerProjects(ctx context.Context, actor data.User, proje
 		return "贵司当前暂无进行中的采购项目。", nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "贵司共有 %d 个软件采购项目：\n", len(page.Items))
+	fmt.Fprintf(&b, "贵司共有 %d 个软件采购项目，展示 %d 个：\n", total, len(page.Items))
 	for _, p := range page.Items {
 		todo := ""
 		if p.IsTodo {
@@ -353,16 +367,13 @@ func (s server) toolCustomerOrdersAndDealers(ctx context.Context, actor data.Use
 	}
 
 	if s.db != nil {
-		orders := make([]retailOrderRow, 0)
-		_ = s.db.WithContext(ctx).Table("pl_retail_orders AS orders").
-			Select("orders.*, maker.name AS manufacturer, partner.name AS reseller, client.name AS customer").
-			Joins("JOIN pl_organizations AS maker ON maker.id = orders.manufacturer_id").
-			Joins("JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
-			Joins("JOIN pl_organizations AS client ON client.id = orders.customer_id").
-			Where("orders.customer_id = ?", actor.OrganizationID).
-			Order("orders.id DESC").Limit(30).Scan(&orders).Error
-
-		b.WriteString("\n【厂商软件直购 / 代客订单】\n")
+		var orders []aiOrder
+		if err := aiOrderQuery(s.db.WithContext(ctx), actor).Order("orders.id DESC").Limit(30).Scan(&orders).Error; err != nil {
+			return "", err
+		}
+		if len(orders) > 0 {
+			fmt.Fprintf(&b, "\n【厂商软件直购 / 代客订单】共 %d 笔，展示 %d 笔\n", orders[0].Matches, len(orders))
+		}
 		if len(orders) == 0 {
 			b.WriteString("- 暂无软件直购订单。\n")
 		}

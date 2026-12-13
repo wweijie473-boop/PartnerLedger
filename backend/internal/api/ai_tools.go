@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/catalog"
+	"github.com/wweijie473-boop/PartnerLedger/backend/internal/channel"
 	"github.com/wweijie473-boop/PartnerLedger/backend/internal/data"
+	"gorm.io/gorm"
 )
 
 var capabilityLabels = map[string]string{
@@ -22,6 +24,9 @@ var capabilityLabels = map[string]string{
 }
 
 func (s server) executeDealerReadTool(ctx context.Context, actor data.User, name string, args json.RawMessage) (string, string, string, error) {
+	if !dealerAIAllowed(actor) || (name == "get_business_overview" && !canAccessResellerFinance(actor)) {
+		return "当前成员无权查看该业务数据。", "", "", nil
+	}
 	switch name {
 	case "get_business_overview":
 		text, err := s.toolBusinessOverview(ctx, actor)
@@ -63,7 +68,7 @@ func (s server) executeDealerReadTool(ctx context.Context, actor data.User, name
 		}
 		_ = json.Unmarshal(args, &p)
 		text, err := s.toolQueryTicketsAndFinance(ctx, actor, strings.TrimSpace(p.Status))
-		return text, "service-tickets", "正在查询服务工单与财务申请记录", err
+		return text, "service-tickets", "正在查询服务工单及可见记录", err
 	case "query_product_catalog":
 		var p struct {
 			Keyword string `json:"keyword"`
@@ -81,35 +86,25 @@ func (s server) toolBusinessOverview(ctx context.Context, actor data.User) (stri
 	today := time.Now().In(chinaTime).Format(time.DateOnly)
 	fmt.Fprintf(&b, "统计日期：%s | 组织：%s\n", today, actor.Organization.Name)
 
-	if s.db != nil {
-		dealer := actor.OrganizationID
-		var totals operationsTotals
-		if err := s.db.WithContext(ctx).Raw(`
-			SELECT (SELECT COUNT(*) FROM (`+dealerCustomerOrganizations+`) known)
-				+ (SELECT COUNT(*) FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL) AS customers,
-				COUNT(*) AS orders, COUNT(CASE WHEN source = 'promotion' THEN 1 END) AS promotion_orders,
-				COUNT(CASE WHEN renewal_due_on BETWEEN ? AND DATE_ADD(?, INTERVAL 30 DAY) THEN 1 END) AS renewals_30_days,
-				COALESCE(SUM(CASE WHEN status = 'settlement' THEN `+retailCommissionCents+` ELSE 0 END), 0) AS pending_commission_cents,
-				(SELECT COUNT(*) FROM pl_channel_service_tickets WHERE reseller_id = ? AND status <> 'closed') AS open_tickets
-			FROM pl_retail_orders WHERE reseller_id = ?`,
-			dealer, dealer, dealer, today, today, dealer, dealer).Scan(&totals).Error; err == nil {
-			fmt.Fprintf(&b, "客户档案总数：%d 家 | 直购订单：%d 笔（其中推广码订单 %d 笔） | 待结算佣金：%.2f 元 | 30天内到期续费：%d 笔 | 未关闭工单：%d 单\n",
-				totals.Customers, totals.Orders, totals.PromotionOrders, float64(totals.PendingCommissionCents)/100.0, totals.Renewals30Days, totals.OpenTickets)
-		}
+	if !canAccessResellerFinance(actor) {
+		return "", channel.ErrForbidden
 	}
-	if page, err := s.channel.List(ctx, actor, 0, 50); err == nil {
-		todoCount := 0
-		for _, p := range page.Items {
-			if p.IsTodo {
-				todoCount++
-			}
-		}
-		fmt.Fprintf(&b, "协作项目总数：%d 个（其中待我处理 %d 个）\n", len(page.Items), todoCount)
+	totals, err := dealerTotals(s.db.WithContext(ctx), actor.OrganizationID)
+	if err != nil {
+		return "", err
 	}
-	if desk, err := s.channel.Desk(ctx, actor); err == nil {
-		fmt.Fprintf(&b, "团队附加商机：%d 条 | 已登记合作人脉伙伴：%d 位 | 待跟进回访提醒：%d 项\n",
-			len(desk.Items), len(desk.Partners), len(desk.Tasks))
+	fmt.Fprintf(&b, "客户档案总数：%d 家 | 直购订单：%d 笔（其中推广码订单 %d 笔） | 待结算佣金：%.2f 元 | 30天内到期续费：%d 笔 | 未关闭工单：%d 单\n",
+		totals.Customers, totals.Orders, totals.PromotionOrders, float64(totals.PendingCommissionCents)/100.0, totals.Renewals30Days, totals.OpenTickets)
+	page, err := s.channel.Workspace(ctx, actor, channel.ProjectWorkspaceQuery{Scope: "all", Limit: 1})
+	if err != nil {
+		return "", err
 	}
+	fmt.Fprintf(&b, "协作项目总数：%d 个（其中待我处理 %d 个）\n", page.Counts.All, page.Counts.Mine)
+	desk, err := s.channel.Desk(ctx, actor)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, "团队附加商机：%d 条 | 已登记合作人脉伙伴：%d 位 | 待跟进回访提醒：%d 项\n", len(desk.Items), len(desk.Partners), len(desk.Tasks))
 	return b.String(), nil
 }
 
@@ -119,18 +114,7 @@ func (s server) toolQueryCustomers(ctx context.Context, actor data.User, keyword
 	}
 	dealer := actor.OrganizationID
 	allRows := make([]operationsCustomer, 0)
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT * FROM (
-			SELECT CONCAT('o', org.id) AS id, org.name, COALESCE(profile.contact, '') AS contact,
-				COALESCE(profile.note, '') AS note, link.customer_id IS NOT NULL AS linked, FALSE AS prospect
-			FROM (`+dealerCustomerOrganizations+`) known
-			JOIN pl_organizations org ON org.id = known.customer_id
-			LEFT JOIN pl_channel_links link ON link.customer_id = org.id AND link.reseller_id = ?
-			LEFT JOIN pl_dealer_customer_profiles profile ON profile.customer_id = org.id AND profile.reseller_id = ?
-			UNION ALL
-			SELECT CONCAT('p', id), prospect_name, contact, note, FALSE, TRUE
-			FROM pl_dealer_customer_profiles WHERE reseller_id = ? AND customer_id IS NULL
-		) customers ORDER BY id`,
+	err := s.db.WithContext(ctx).Raw("SELECT * FROM ("+dealerCustomerRows+") customers ORDER BY id",
 		dealer, dealer, dealer, dealer, dealer).Scan(&allRows).Error
 	if err != nil {
 		return "", err
@@ -193,62 +177,83 @@ func (s server) toolQueryCustomers(ctx context.Context, actor data.User, keyword
 	return b.String(), nil
 }
 
-func (s server) toolQueryRenewalsAndOrders(ctx context.Context, actor data.User, keyword string) (string, error) {
-	if s.db == nil {
-		return "数据库未连接", nil
+// Use literal matching in SQL, before applying the model's detail limit.
+func aiSearch(q *gorm.DB, expression, keyword string) *gorm.DB {
+	if keyword == "" {
+		return q
 	}
-	dealer := actor.OrganizationID
-	var b strings.Builder
-	kw := strings.ToLower(keyword)
+	return data.MatchSearchTerms(q, expression, []string{keyword})
+}
 
-	renewals := make([]renewalEntry, 0)
-	_ = s.db.WithContext(ctx).Raw(`
-		SELECT orders.id, orders.id AS order_id, client.name AS customer, orders.product_name, orders.product_version,
-			orders.source, orders.quantity, orders.paid_at, DATE_FORMAT(orders.renewal_due_on, '%Y-%m-%d') AS due_at,
-			COALESCE(followup.note, '') AS note, followup.contacted_at
-		FROM pl_retail_orders orders JOIN pl_organizations client ON client.id = orders.customer_id
-		LEFT JOIN pl_dealer_renewal_notes followup ON orders.id = followup.order_id
-		WHERE orders.reseller_id = ? AND orders.renewal_due_on IS NOT NULL
-		ORDER BY orders.renewal_due_on ASC LIMIT 50`, dealer).Scan(&renewals).Error
-
-	b.WriteString("【年度授权与续费回访台账】\n")
-	matchedRenewals := 0
-	for _, r := range renewals {
-		if kw != "" && !strings.Contains(strings.ToLower(fmt.Sprintf("%d %s %s %s", r.OrderID, r.Customer, r.ProductName, r.Note)), kw) {
-			continue
-		}
-		matchedRenewals++
-		fmt.Fprintf(&b, "- 订单#%d | 客户：%s | 产品：%s %s × %d套 | 购买日：%s | 到期日：%s | 回访备注：%s\n",
-			r.OrderID, r.Customer, r.ProductName, r.ProductVersion, r.Quantity,
-			r.PaidAt.In(chinaTime).Format(time.DateOnly), r.DueAt, fallbackDash(r.Note))
-	}
-	if matchedRenewals == 0 {
-		b.WriteString("- 暂无匹配的年度续费订单记录。\n")
-	}
-
-	orders := make([]retailOrderRow, 0)
-	_ = s.db.WithContext(ctx).Table("pl_retail_orders AS orders").
-		Select("orders.*, maker.name AS manufacturer, partner.name AS reseller, client.name AS customer").
+func aiOrderQuery(db *gorm.DB, actor data.User) *gorm.DB {
+	scope := map[string]string{data.Manufacturer: "manufacturer_id", data.Customer: "customer_id", data.Reseller: "reseller_id"}[actor.Organization.Kind]
+	return db.Table("pl_retail_orders AS orders").
+		Select("orders.*, maker.name AS manufacturer, COALESCE(partner.name, '无') AS reseller, client.name AS customer, COUNT(*) OVER() AS matches").
 		Joins("JOIN pl_organizations AS maker ON maker.id = orders.manufacturer_id").
-		Joins("JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
+		Joins("LEFT JOIN pl_organizations AS partner ON partner.id = orders.reseller_id").
 		Joins("JOIN pl_organizations AS client ON client.id = orders.customer_id").
-		Where("orders.reseller_id = ?", dealer).
-		Order("orders.id DESC").Limit(40).Scan(&orders).Error
+		Where("orders."+scope+" = ?", actor.OrganizationID)
+}
 
-	b.WriteString("\n【直购订单与佣金结算明细】\n")
-	matchedOrders := 0
-	for _, o := range orders {
-		if kw != "" && !strings.Contains(strings.ToLower(fmt.Sprintf("%d %s %s %s", o.ID, o.Customer, o.ProductName, o.Manufacturer)), kw) {
-			continue
-		}
-		matchedOrders++
-		totalYuan := float64(o.UnitCents*uint64(o.Quantity)) / 100.0
-		commYuan := float64((o.UnitCents*uint64(o.Quantity)*uint64(o.CommissionBPS)+5000)/10000) / 100.0
-		fmt.Fprintf(&b, "- 直购单#%d | 客户：%s | 产品：%s × %d | 厂商：%s | 订单总额：%.2f元 | 应计佣金：%.2f元 | 状态：%s\n",
-			o.ID, o.Customer, o.ProductName, o.Quantity, o.Manufacturer, totalYuan, commYuan, o.Status)
+type aiOrder struct {
+	RetailOrder
+	Manufacturer, Reseller, Customer string
+	Matches                          int64
+}
+
+func (s server) aiRenewals(ctx context.Context, actor data.User, keyword string, limit int) (string, error) {
+	var rows []struct {
+		OrderID                                            uint64
+		Customer, ProductName, ProductVersion, DueAt, Note string
+		Quantity                                           int
+		PaidAt                                             time.Time
+		Matches                                            int64
 	}
-	if matchedOrders == 0 {
-		b.WriteString("- 暂无匹配的直购订单。\n")
+	q := s.db.WithContext(ctx).Table("pl_retail_orders AS orders").
+		Select("orders.id AS order_id, client.name AS customer, orders.product_name, orders.product_version, orders.quantity, orders.paid_at, DATE_FORMAT(orders.renewal_due_on, '%Y-%m-%d') AS due_at, COALESCE(followup.note, '') AS note, COUNT(*) OVER() AS matches").
+		Joins("JOIN pl_organizations client ON client.id = orders.customer_id").
+		Joins("LEFT JOIN pl_dealer_renewal_notes followup ON orders.id = followup.order_id").
+		Where("orders.reseller_id = ? AND orders.renewal_due_on IS NOT NULL", actor.OrganizationID)
+	q = aiSearch(q, "CONCAT_WS(' ',orders.id,client.name,orders.product_name,orders.product_version,followup.note)", keyword)
+	if err := q.Order("orders.renewal_due_on, orders.id").Limit(limit).Scan(&rows).Error; err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "暂无匹配的年度续费订单记录。\n", nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "【年度授权与续费回访台账】共 %d 笔，展示 %d 笔\n", rows[0].Matches, len(rows))
+	for _, r := range rows {
+		fmt.Fprintf(&b, "- 订单#%d | 客户：%s | 产品：%s %s × %d套 | 购买日：%s | 到期日：%s | 回访备注：%s\n",
+			r.OrderID, r.Customer, r.ProductName, r.ProductVersion, r.Quantity, r.PaidAt.In(chinaTime).Format(time.DateOnly), r.DueAt, fallbackDash(r.Note))
+	}
+	return b.String(), nil
+}
+
+func (s server) toolQueryRenewalsAndOrders(ctx context.Context, actor data.User, keyword string) (string, error) {
+	renewals, err := s.aiRenewals(ctx, actor, keyword, 50)
+	if err != nil {
+		return "", err
+	}
+	q := aiOrderQuery(s.db.WithContext(ctx), actor)
+	q = aiSearch(q, "CONCAT_WS(' ',orders.id,client.name,orders.product_name,orders.product_version,maker.name)", keyword)
+	var orders []aiOrder
+	if err := q.Order("orders.id DESC").Limit(40).Scan(&orders).Error; err != nil {
+		return "", err
+	}
+	if len(orders) == 0 {
+		return renewals + "暂无匹配的直购订单。", nil
+	}
+	var b strings.Builder
+	b.WriteString(renewals)
+	fmt.Fprintf(&b, "【直购订单】共 %d 笔，展示 %d 笔\n", orders[0].Matches, len(orders))
+	for _, o := range orders {
+		total := o.UnitCents * uint64(o.Quantity)
+		fmt.Fprintf(&b, "- 直购单#%d | 客户：%s | 产品：%s × %d | 厂商：%s | 订单总额：%.2f元 | 状态：%s", o.ID, o.Customer, o.ProductName, o.Quantity, o.Manufacturer, float64(total)/100, o.Status)
+		if canAccessResellerFinance(actor) {
+			fmt.Fprintf(&b, " | 应计佣金：%.2f元", float64((total*uint64(o.CommissionBPS)+5000)/10000)/100)
+		}
+		b.WriteByte('\n')
 	}
 	return b.String(), nil
 }
@@ -264,6 +269,7 @@ func (s server) toolQueryProjects(ctx context.Context, actor data.User, projectI
 		if err != nil {
 			return "未找到项目 #" + cleanID + " 或当前账号无权查看。", nil
 		}
+		redactProjectView(actor, &view)
 		var b strings.Builder
 		custName := ""
 		if view.CustomerName != nil {
@@ -292,22 +298,14 @@ func (s server) toolQueryProjects(ctx context.Context, actor data.User, projectI
 		return b.String(), nil
 	}
 
-	page, err := s.channel.List(ctx, actor, 0, 50)
+	page, total, err := s.channel.ProjectReport(ctx, actor, keyword)
 	if err != nil {
 		return "", err
 	}
-	kw := strings.ToLower(keyword)
 	var b strings.Builder
-	count := 0
 	for _, p := range page.Items {
-		custName := ""
-		if p.CustomerName != nil {
-			custName = *p.CustomerName
-		}
-		if kw != "" && !strings.Contains(strings.ToLower(p.ID+" "+p.Title+" "+custName+" "+p.StageLabel), kw) {
-			continue
-		}
-		count++
+		redactProjectView(actor, &p)
+		custName := ptrStr(p.CustomerName)
 		todoTag := ""
 		if p.IsTodo {
 			todoTag = "【待我处理】"
@@ -315,10 +313,10 @@ func (s server) toolQueryProjects(ctx context.Context, actor data.User, projectI
 		fmt.Fprintf(&b, "- 项目#%s《%s》| 客户：%s | 阶段：%s %s | 下一步：%s | 可执行动作：%s\n",
 			p.ID, p.Title, fallbackDash(custName), p.StageLabel, todoTag, p.NextStep, strings.Join(p.Actions, ","))
 	}
-	if count == 0 {
+	if len(page.Items) == 0 {
 		return "当前暂无符合条件的协作项目。", nil
 	}
-	return fmt.Sprintf("协作项目共匹配 %d 个：\n%s", count, b.String()), nil
+	return fmt.Sprintf("协作项目共匹配 %d 个，展示 %d 个：\n%s", total, len(page.Items), b.String()), nil
 }
 
 func (s server) toolQueryOpportunitiesAndPartners(ctx context.Context, actor data.User, keyword string) (string, error) {
@@ -386,7 +384,9 @@ func (s server) toolQueryTicketsAndFinance(ctx context.Context, actor data.User,
 	if statusFilter != "" && statusFilter != "all" {
 		q = q.Where("status = ?", statusFilter)
 	}
-	_ = q.Order("id DESC").Limit(25).Find(&tickets).Error
+	if err := q.Order("id DESC").Limit(25).Find(&tickets).Error; err != nil {
+		return "", err
+	}
 
 	if len(tickets) > 0 {
 		ids := make([]uint64, 0, len(tickets))
@@ -396,14 +396,16 @@ func (s server) toolQueryTicketsAndFinance(ctx context.Context, actor data.User,
 			pos[tickets[i].ID] = i
 		}
 		var actions []channelTicketAction
-		_ = s.db.WithContext(ctx).Where("ticket_id IN ? AND action <> 'close'", ids).Order("ticket_id, revision").Find(&actions).Error
+		if err := s.db.WithContext(ctx).Where("ticket_id IN ? AND action <> 'close'", ids).Order("ticket_id, revision").Find(&actions).Error; err != nil {
+			return "", err
+		}
 		for _, a := range actions {
 			idx := pos[a.TicketID]
 			tickets[idx].Replies = append(tickets[idx].Replies, a)
 		}
 	}
 
-	b.WriteString("【渠道售后服务工单明细】\n")
+	b.WriteString("【渠道售后服务工单明细，最多展示最近 25 条】\n")
 	if len(tickets) == 0 {
 		b.WriteString("- 当前无符合状态条件的服务工单。\n")
 	}
@@ -419,9 +421,14 @@ func (s server) toolQueryTicketsAndFinance(ctx context.Context, actor data.User,
 		}
 	}
 
+	if !canAccessResellerFinance(actor) {
+		return b.String(), nil
+	}
 	finances := make([]channelFinanceRequest, 0)
-	_ = s.db.WithContext(ctx).Where("reseller_id = ?", dealer).Order("id DESC").Limit(20).Find(&finances).Error
-	b.WriteString("\n【渠道财务申请记录（预存 / 开票 / 服务费报销）】\n")
+	if err := s.db.WithContext(ctx).Where("reseller_id = ?", dealer).Order("id DESC").Limit(20).Find(&finances).Error; err != nil {
+		return "", err
+	}
+	b.WriteString("\n【渠道财务申请记录，最多展示最近 20 条】\n")
 	if len(finances) == 0 {
 		b.WriteString("- 当前暂无预存、开票或服务费报销申请记录。\n")
 	}
@@ -437,33 +444,29 @@ func (s server) toolQueryProductCatalog(ctx context.Context, actor data.User, ke
 		return "数据库未连接", nil
 	}
 	type catalogRow struct {
+		Matches           int64
 		data.Product      `gorm:"embedded"`
-		catalog.Knowledge `gorm:"embedded"`
+		catalog.Knowledge `json:"knowledge" gorm:"embedded;embeddedPrefix:knowledge_"`
 		UnitCents         *uint64 `gorm:"column:unit_cents"`
 		CommissionBPS     *uint32 `gorm:"column:commission_bps"`
 		Annual            *bool   `gorm:"column:annual"`
 	}
 	var rows []catalogRow
-	err := catalog.Visible(s.db.WithContext(ctx), actor).
+	q := catalog.Visible(s.db.WithContext(ctx), actor).
 		Where("pl_products.published = ?", true).
-		Select("pl_products.*, k.category, k.modules, k.deployment_modes, k.license_minimum, k.license_maximum, k.license_note, k.sources, o.unit_cents, o.commission_bps, o.annual").
+		Select(catalog.ProductKnowledgeColumns + ", o.unit_cents, o.commission_bps, o.annual, COUNT(*) OVER() AS matches").
 		Joins("LEFT JOIN pl_product_knowledge_profiles k ON k.product_id = pl_products.id").
-		Joins("LEFT JOIN pl_retail_offers o ON o.product_id = pl_products.id AND o.active = TRUE").
-		Order("pl_products.id").Limit(40).Find(&rows).Error
+		Joins("LEFT JOIN pl_retail_offers o ON o.product_id = pl_products.id AND o.active = TRUE")
+	q = aiSearch(q, "CONCAT_WS(' ',pl_products.name,pl_products.version,pl_products.description,pl_products.category,k.category,CAST(k.modules AS CHAR))", keyword)
+	err := q.Order("pl_products.id").Limit(40).Find(&rows).Error
 	if err != nil {
 		return "", err
 	}
 
-	kw := strings.ToLower(keyword)
 	var b strings.Builder
-	count := 0
 	for _, r := range rows {
 		modStr := strings.Join(r.Modules, "、")
 		depStr := strings.Join(r.DeploymentModes, "/")
-		if kw != "" && !strings.Contains(strings.ToLower(r.Name+" "+r.Version+" "+r.Description+" "+modStr+" "+r.Category), kw) {
-			continue
-		}
-		count++
 		seatRange := "未限制"
 		if r.License.Minimum != nil || r.License.Maximum != nil {
 			minStr, maxStr := "不限", "不限"
@@ -481,11 +484,10 @@ func (s server) toolQueryProductCatalog(ctx context.Context, actor data.User, ke
 			if r.Annual != nil && *r.Annual {
 				cycle = "年度订阅"
 			}
-			bps := uint32(0)
-			if r.CommissionBPS != nil {
-				bps = *r.CommissionBPS
+			retailInfo = fmt.Sprintf("直购价 %.2f 元（%s）", float64(*r.UnitCents)/100.0, cycle)
+			if canAccessResellerFinance(actor) && r.CommissionBPS != nil {
+				retailInfo += fmt.Sprintf("，代理商分佣 %.2f%%", float64(*r.CommissionBPS)/100)
 			}
-			retailInfo = fmt.Sprintf("直购价 %.2f 元（%s，代理商分佣 %.1f%%）", float64(*r.UnitCents)/100.0, cycle, float64(bps)/100.0)
 		}
 		srcInfo := ""
 		if len(r.Sources) > 0 {
@@ -495,8 +497,8 @@ func (s server) toolQueryProductCatalog(ctx context.Context, actor data.User, ke
 			r.ID, r.Name, r.Version, fallbackDash(r.Category), fallbackDash(modStr), fallbackDash(depStr), seatRange, retailInfo,
 			fallbackDash(r.Description), fallbackDash(srcInfo))
 	}
-	if count == 0 {
+	if len(rows) == 0 {
 		return "当前未检索到符合条件的已发布软件产品。", nil
 	}
-	return fmt.Sprintf("平台已发布软件产品匹配 %d 款：\n%s", count, b.String()), nil
+	return fmt.Sprintf("平台已发布软件产品匹配 %d 款，展示 %d 款：\n%s", rows[0].Matches, len(rows), b.String()), nil
 }

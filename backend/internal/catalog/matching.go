@@ -27,14 +27,15 @@ type Match struct {
 
 type candidateRow struct {
 	data.Product `gorm:"embedded"`
-	Knowledge    `gorm:"embedded"`
+	Knowledge    `json:"knowledge" gorm:"embedded;embeddedPrefix:knowledge_"`
 }
+
+const ProductKnowledgeColumns = "pl_products.*, k.category AS knowledge_category, k.modules AS knowledge_modules, k.deployment_modes AS knowledge_deployment_modes, k.license_minimum AS knowledge_license_minimum, k.license_maximum AS knowledge_license_maximum, k.license_note AS knowledge_license_note, k.sources AS knowledge_sources"
 
 func MatchPublished(tx *gorm.DB, actor data.User, requirement Requirements) ([]Match, error) {
 	var rows []candidateRow
-	const columns = "pl_products.*, k.category, k.modules, k.deployment_modes, k.license_minimum, k.license_maximum, k.license_note, k.sources"
 	if err := Visible(tx, actor).Where("pl_products.published = ?", true).
-		Select(columns).Joins("JOIN pl_product_knowledge_profiles k ON k.product_id = pl_products.id").
+		Select(ProductKnowledgeColumns).Joins("JOIN pl_product_knowledge_profiles k ON k.product_id = pl_products.id").
 		Order("pl_products.id").Find(&rows).Error; err != nil {
 		return nil, err
 	}

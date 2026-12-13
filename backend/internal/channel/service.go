@@ -102,11 +102,37 @@ func linkedOrganizations(db *gorm.DB, actor data.User, id uint64, limit int) ([]
 }
 
 func (s Service) List(ctx context.Context, actor data.User, after uint64, limit int) (Page, error) {
+	page, _, err := s.projectPage(ctx, actor, after, limit, "", false)
+	return page, err
+}
+
+// ProjectReport counts all matches and loads only the displayed details in the same snapshot.
+func (s Service) ProjectReport(ctx context.Context, actor data.User, keyword string) (Page, int64, error) {
+	return s.projectPage(ctx, actor, 0, 50, keyword, true)
+}
+
+func (s Service) projectPage(ctx context.Context, actor data.User, after uint64, limit int, keyword string, count bool) (Page, int64, error) {
 	page := Page{Items: []View{}}
-	// The rows and events must come from the same snapshot, including across withdrawal.
+	var total int64
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		query := visibleProjects(tx, actor)
+		if keyword != "" {
+			matching := searchWorkspaceProjects(visibleProjects(tx, actor), actor.Organization.Kind, keyword)
+			var stages []string
+			for stage := range stageLabels {
+				if strings.Contains(stageLabels[visibleStage(stage, actor.Organization.Kind)], keyword) {
+					stages = append(stages, stage)
+				}
+			}
+			query = query.Where("(id IN (?) OR stage IN ?)", matching.Select("pl_channel_projects.id"), stages)
+		}
+		if count {
+			if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+				return err
+			}
+		}
 		var projects []channelProject
-		if err := visibleProjects(tx, actor).Preload("Customer").Where("id > ?", after).
+		if err := query.Preload("Customer").Where("id > ?", after).
 			Order("id").Limit(limit + 1).Find(&projects).Error; err != nil {
 			return err
 		}
@@ -140,7 +166,7 @@ func (s Service) List(ctx context.Context, actor data.User, after uint64, limit 
 		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	return page, err
+	return page, total, err
 }
 
 func (s Service) Get(ctx context.Context, actor data.User, id uint64) (View, error) {
