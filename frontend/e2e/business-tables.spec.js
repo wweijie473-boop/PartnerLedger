@@ -29,7 +29,8 @@ async function setupBusinessTableMocks(page, { role, canStamp = false, hasSeal =
   await page.route('**/api/**', async route => {
     const req = route.request()
     const url = new URL(req.url())
-    const body = req.postData() ? JSON.parse(req.postData()) : null
+    const isJSON = (req.headers()['content-type'] || '').includes('application/json')
+    const body = isJSON && req.postData() ? JSON.parse(req.postData()) : null
     if (url.pathname === '/api/user/profile') return route.fulfill({ json: { code: 200, message: 'success', data: user } })
     if (url.pathname === '/api/org/current') return route.fulfill({ json: { code: 200, message: 'success', data: dealerOrg } })
     if (url.pathname === '/api/tables/v1/sheets') return route.fulfill({ json: { code: 200, message: 'success', data: { items: [], nextCursor: '' } } })
@@ -59,6 +60,10 @@ async function setupBusinessTableMocks(page, { role, canStamp = false, hasSeal =
     }
     if (url.pathname === '/api/retail/v1/operations/customer-print/history' && req.method() === 'GET') {
       return route.fulfill({ json: { code: 200, message: 'success', data: { items: history } } })
+    }
+    if (url.pathname === '/api/retail/v1/operations/customer-print/seal' && req.method() === 'PUT') {
+      requests.push({ kind: 'seal-upload', bytes: req.postDataBuffer()?.length ?? 0 })
+      return route.fulfill({ json: { code: 200, message: 'success', data: { has_seal: true } } })
     }
     const xlsxMatch = url.pathname.match(/^\/api\/retail\/v1\/operations\/business-tables\/(projects|orders)\/xlsx$/)
     if (xlsxMatch && req.method() === 'POST') {
@@ -158,6 +163,22 @@ test('owner filters orders, exports matching CSV, issues stamped print and sees 
   await page.getByRole('button', { name: '公章设置' }).click()
   const sealDialog = page.getByRole('dialog', { name: '组织公章设置' })
   await expect(sealDialog).toContainText('订单信息 · 1 条')
+
+  // Verify drag-and-drop seal image upload works inside the seal settings dialog.
+  const dropzone = sealDialog.getByRole('button', { name: '拖动公章图片到此处或点击选择图片' })
+  const dataTransfer = await page.evaluateHandle(b64 => {
+    const dt = new DataTransfer()
+    const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+    dt.items.add(new File([raw], 'company-seal.png', { type: 'image/png' }))
+    return dt
+  }, sampleSeal)
+  await dropzone.dispatchEvent('dragenter', { dataTransfer })
+  await dropzone.dispatchEvent('drop', { dataTransfer })
+  await expect(sealDialog).toContainText('company-seal.png')
+  await sealDialog.getByRole('button', { name: '保存公章' }).click()
+  await expect(sealDialog).toContainText('公司公章已识别并保存')
+  expect(requests.at(-1)).toMatchObject({ kind: 'seal-upload' })
+  expect(requests.at(-1).bytes).toBeGreaterThan(0)
 })
 
 test('consultant cannot see finance columns or seal settings on orders', async ({ page }) => {
