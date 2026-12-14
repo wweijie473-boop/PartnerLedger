@@ -286,6 +286,20 @@ func defaultToolStatusHint(name string) string {
 		return "正在查询本企业采购项目与对客报价"
 	case "customer_query_orders_and_dealers":
 		return "正在查询直购订单与合作代理商"
+	case "scan_dormant_opportunities":
+		return "正在扫描历史台账中的沉睡商机与续费预警"
+	case "analyze_quote_margin":
+		return "正在测算渠道底价毛利区间与三档报价策略"
+	case "vendor_knowledge_health":
+		return "正在体检产品知识库完整度与渠道询价缺口"
+	case "navigate_to_page":
+		return "正在调取网站真实页面链接与界面操作指引"
+	case "update_customer_profile":
+		return "正在直接更新客户档案并同步刷新页面"
+	case "update_renewal_note":
+		return "正在直接写入续费回访备注"
+	case "prepare_quick_purchase":
+		return "正在核对在售商品价格并生成一键下单卡"
 	default:
 		return ""
 	}

@@ -24,10 +24,22 @@ var capabilityLabels = map[string]string{
 }
 
 func (s server) executeDealerReadTool(ctx context.Context, actor data.User, name string, args json.RawMessage) (string, string, string, error) {
+	return s.executeDealerReadToolWithAction(ctx, actor, name, args, nil)
+}
+
+func (s server) executeDealerReadToolWithAction(ctx context.Context, actor data.User, name string, args json.RawMessage, emitAction func(any)) (string, string, string, error) {
 	if !dealerAIAllowed(actor) || ((name == "get_business_overview" || name == "analyze_quote_margin") && !canAccessResellerFinance(actor)) {
 		return "当前成员无权查看该业务数据。", "", "", nil
 	}
 	switch name {
+	case "navigate_to_page":
+		return s.toolNavigateToPage(actor, args, emitAction)
+	case "update_customer_profile":
+		return s.toolUpdateCustomerProfile(ctx, actor, args, emitAction)
+	case "update_renewal_note":
+		return s.toolUpdateRenewalNote(ctx, actor, args, emitAction)
+	case "prepare_quick_purchase":
+		return s.toolPrepareQuickPurchase(ctx, actor, args, emitAction)
 	case "get_business_overview":
 		text, err := s.toolBusinessOverview(ctx, actor)
 		return text, "business-overview", "正在读取全局经营统计概览", err

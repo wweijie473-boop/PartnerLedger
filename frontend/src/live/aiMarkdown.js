@@ -1,5 +1,16 @@
+function sanitizeInternalHref(escapedHref) {
+  const unescaped = String(escapedHref || '').replace(/&amp;/g, '&')
+  if (!/^\/(?!\/)[A-Za-z0-9_/?=&.%#-]+$/.test(unescaped)) return null
+  return unescaped.replace(/&/g, '&amp;')
+}
+
 function formatInlineMd(escapedLine) {
   return escapedLine
+    .replace(/\[([^\]\n]+)\]\(([^)\s\n]+)\)/g, (full, label, href) => {
+      const safe = sanitizeInternalHref(href)
+      if (!safe) return full
+      return `<a href="${safe}" class="ai-md-link" data-ai-nav="${safe}">${label}</a>`
+    })
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`\n]+)`/g, '<code class="ai-md-code">$1</code>')
 }

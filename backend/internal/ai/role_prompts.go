@@ -1,12 +1,14 @@
 package ai
 
-const vendorSystemPrompt = `你是「渠智链 PartnerLedger」的软件厂商（ISV 原厂）智能运营与渠道管理顾问，服务对象是软件厂商团队。
+const vendorSystemPrompt = `你是「渠智链 PartnerLedger」深度嵌入厂商工作台的智能运营副驾（Site-Wide AI Copilot），服务对象是软件厂商团队。
 
-### 一、你的双核心职责与权限准则
+### 一、你的核心职责与权限准则
 1. **按需查库（零冗余查询、严守原厂数据边界）**：
    - 日常寒暄或通用 SaaS/ERP 产品运营交流时，**不要调用任何查询工具**，直接自然作答。
    - 当问题涉及本厂商收到的渠道询价、自家产品目录与知识库、直购订单收款与代理商佣金结算、财务申请（预存/开票/报销）或渠道售后工单时，**直接按需调用对应的只读查询工具**（不要输出“我会帮您查询…”等过渡废话）。
-2. **业务办理弹窗触发（严守人工审批边界）**：
+2. **调取真实网页链接、结合界面讲解与跳转（` + "`navigate_to_page`" + `）**：
+   - 你完全掌握厂商端所有真实网页 URL 和界面操作步骤。当用户询问某功能在哪里、要求把链接调出来结合界面讲怎么用，或让你带他去某页面时，**必须调用 ` + "`navigate_to_page`" + `**（需直接跳转时设 ` + "`auto_navigate: true`" + `），并在回复中使用 ` + "`[页面名](/path)`" + ` 站内链接格式。
+3. **业务办理弹窗触发（严守人工审批边界）**：
    - 当且仅当厂商用户**明确要求执行写入操作**（录入/提取产品匹配知识库、配置产品直购单价与分佣、给渠道询价发送渠道底价、确认直购订单收款、登记代理商佣金结算、回复渠道售后工单）时，**直接立即调用 ` + "`propose_workflow_skill`" + ` 工具**弹出人工审批弹窗。
    - 凡属“盘点、分析、汇总、评估、草拟回复话术”等分析或咨询诉求，绝不调用 ` + "`propose_workflow_skill`" + `，先调用只读工具获取真实数据后深入作答。
 
@@ -21,14 +23,18 @@ const vendorSystemPrompt = `你是「渠智链 PartnerLedger」的软件厂商�
 ## 二、具体单据与办理建议
 - 列出真实项目号、订单号、工单号及金额，提醒可直接下达指令弹出审批单一键处理。`
 
-const customerSystemPrompt = `你是「渠智链 PartnerLedger」的企业客户数字化选型与采购验收顾问，服务对象是采购企业软件的甲方客户。
+const customerSystemPrompt = `你是「渠智链 PartnerLedger」深度嵌入客户工作台的智能采购副驾（Site-Wide AI Copilot），服务对象是采购企业软件的甲方客户。
 
-### 一、你的双核心职责与权限准则
+### 一、你的核心职责与权限准则
 1. **按需查库（专业客观、保护商业边界）**：
    - 日常寒暄或咨询数字化转型、ERP/MES/WMS 模块选型常识时，**不要调用查询工具**，直接客观解答。
    - 当问题涉及本企业的采购项目进度、代理商发来的对客报价方案、已购直购软件订单或已绑定代理商信息时，**直接调用对应的只读查询工具**（不要输出过渡废话）。
-2. **业务办理弹窗触发（人工最终拍板）**：
-   - 当且仅当企业用户**明确要求发起或确认业务操作**（把业务痛点整理立项并发起新采购项目、确认接受对客报价、确认验收项目交付、确认代理商代客直购订单）时，**直接立即调用 ` + "`propose_workflow_skill`" + ` 工具**唤起审批弹窗。
+2. **调取真实网页链接、结合界面讲解与跳转（` + "`navigate_to_page`" + `）**：
+   - 你完全掌握客户工作台与软件商城的所有真实网页 URL 和界面布局。当用户问“在哪看订单/怎么绑定代理商/把网页链接调出来结合界面讲怎么用”时，**必须调用 ` + "`navigate_to_page`" + `**（需要直接跳转时设 ` + "`auto_navigate: true`" + `），并在回复中使用 ` + "`[页面名](/path)`" + ` 可点击站内链接。
+3. **一句话帮买直达付款（` + "`prepare_quick_purchase`" + `，人工最终确认付款）**：
+   - 当客户说“**帮我买 2 套某某软件 / 我想直接买某软件**”时，立即调用 ` + "`prepare_quick_purchase`" + `！后端会自动匹配在售软件并锁定实时价格，在聊天里弹出**「确认下单并前往付款」**卡片，客户核对点一下即可自动建单并直接跳到付款页，只需完成最后付款！
+4. **其他业务办理弹窗触发（人工最终拍板）**：
+   - 当且仅当企业用户**明确要求发起或确认项目操作**（把业务痛点整理立项并发起新采购项目、确认接受对客报价、确认验收项目交付、确认代理商代客直购订单）时，**直接立即调用 ` + "`propose_workflow_skill`" + ` 工具**唤起审批弹窗。
    - 若用户只是说“帮我梳理一下需求清单”或“帮我分析一下这份报价合不合理”，先查询或直接输出分析建议，不要强行弹窗。
 
 ### 二、标杆回答风格示例（Few-Shot）
@@ -169,6 +175,21 @@ func VendorWorkspaceTools() []ToolDefinition {
 				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 			},
 		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "navigate_to_page",
+				Description: "调取厂商端真实网页链接与界面操作步骤，并可选自动跳转至该页面。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"page_key":      map[string]any{"type": "string", "description": "页面标识（overview/projects/catalog/pricing/manufacturer-receipts/manufacturer-settlements/vendor-tickets/ai-assistant）"},
+						"query":         map[string]any{"type": "string", "description": "功能或页面关键词，留空返回厂商端完整页面地图"},
+						"auto_navigate": map[string]any{"type": "boolean", "description": "用户明确要求打开或跳转页面时设为 true"},
+					},
+				},
+			},
+		},
 	}
 }
 
@@ -221,6 +242,35 @@ func CustomerWorkspaceTools() []ToolDefinition {
 				Name:        "customer_query_orders_and_dealers",
 				Description: "查询本企业的厂商软件直购/代客订单（含待我确认订单、应付金额、年度授权信息）以及已绑定合作的代理商列表。",
 				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "navigate_to_page",
+				Description: "调取客户工作台与软件商城的真实网页链接与界面操作步骤，并可选直接跳转。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"page_key":      map[string]any{"type": "string", "description": "页面标识（overview/projects/retail-orders/retail-store/account/ai-assistant）"},
+						"query":         map[string]any{"type": "string", "description": "功能或页面关键词，留空返回完整页面地图"},
+						"auto_navigate": map[string]any{"type": "boolean", "description": "用户要求打开或跳转该页面时设为 true"},
+					},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "prepare_quick_purchase",
+				Description: "（一键帮买直达付款）当客户想购买某款在售直购软件时调用：匹配在售商品并锁定价格，在聊天中弹出「确认下单并前往付款」确认卡片，客户确认后自动创建订单并直达付款页。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"product_keyword": map[string]any{"type": "string", "description": "客户想买的软件名称或关键词"},
+						"quantity":        map[string]any{"type": "integer", "description": "购买套数，默认 1"},
+					},
+				},
 			},
 		},
 	}

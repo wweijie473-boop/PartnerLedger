@@ -14,7 +14,13 @@ import (
 )
 
 func (s server) executeVendorReadTool(ctx context.Context, actor data.User, name string, args json.RawMessage) (string, string, string, error) {
+	return s.executeVendorReadToolWithAction(ctx, actor, name, args, nil)
+}
+
+func (s server) executeVendorReadToolWithAction(ctx context.Context, actor data.User, name string, args json.RawMessage, emitAction func(any)) (string, string, string, error) {
 	switch name {
+	case "navigate_to_page":
+		return s.toolNavigateToPage(actor, args, emitAction)
 	case "vendor_overview":
 		text, err := s.toolVendorOverview(ctx, actor)
 		return text, "projects", "正在读取厂商渠道运营总览", err
@@ -47,7 +53,15 @@ func (s server) executeVendorReadTool(ctx context.Context, actor data.User, name
 }
 
 func (s server) executeCustomerReadTool(ctx context.Context, actor data.User, name string, args json.RawMessage) (string, string, string, error) {
+	return s.executeCustomerReadToolWithAction(ctx, actor, name, args, nil)
+}
+
+func (s server) executeCustomerReadToolWithAction(ctx context.Context, actor data.User, name string, args json.RawMessage, emitAction func(any)) (string, string, string, error) {
 	switch name {
+	case "navigate_to_page":
+		return s.toolNavigateToPage(actor, args, emitAction)
+	case "prepare_quick_purchase":
+		return s.toolPrepareQuickPurchase(ctx, actor, args, emitAction)
 	case "customer_query_projects":
 		var p struct {
 			ProjectID string `json:"project_id"`

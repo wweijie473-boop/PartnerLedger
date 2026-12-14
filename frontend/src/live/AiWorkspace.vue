@@ -4,8 +4,10 @@ import { currentWorkspaceModel } from '../auth-session.js'
 import { UiBadge, UiButton, UiIcon } from '../ui/index.js'
 import { copyText } from '../ui/clipboard.js'
 import AiApprovalDialog from './AiApprovalDialog.vue'
+import AiActionCards from './AiActionCards.vue'
 import AiBrandMark from './AiBrandMark.vue'
 import AiWorkspaceActions from './AiWorkspaceActions.vue'
+import { handleAiLinkClick, navigateInternalPath } from './aiActionHelper.js'
 import { formatBubbleHtml } from './aiMarkdown.js'
 import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { shouldSendOnEnter, useAiWorkspacePreferences } from './aiWorkspacePreferences.js'
@@ -45,13 +47,23 @@ const showScrollBottom = ref(false)
 const { theme, enterSends, setTheme, setEnterSends } = useAiWorkspacePreferences()
 const modelLabel = ref(currentWorkspaceModel()?.model ?? '')
 
+function onProseClick(event) {
+  handleAiLinkClick(event, 'dealer', (view, params) => emit('navigate', view, params))
+}
+
+function handleWorkspaceSiteAction(action) {
+  if (action?.type === 'navigate' && action.auto_open && action.path) {
+    navigateInternalPath(action.path, 'dealer', (view, params) => emit('navigate', view, params))
+  }
+}
+
 const {
   input, turns, sessions, activeSessionId, projects, selectedId, selectedProject, inquiryProjects,
   loadingProjects, projectError, working, isStreaming, approval, approvalOpen, approvalError, pendingWrite, recoveryError,
   inquiryStepsPreview, applyMarkupToApproval, refreshApprovalMatches, refreshVisitPreview, formatMoneyCents,
   startNewSession, switchSession, renameSession, deleteSession, stopGeneration,
   loadProjects, dispatch, fillManually, closeApproval, reopenApproval, declineApproval, approve, reviewSavedDraft, recoverWrite,
-} = useAiConversation(props, log)
+} = useAiConversation(props, log, { onSiteAction: handleWorkspaceSiteAction })
 
 const {
   starting, recording, transcribing, autoSending, waveformBars, voiceError,
@@ -515,7 +527,16 @@ function onEnter(event) {
               <div class="ai-assistant-row">
                 <div class="ai-assistant-badge" aria-hidden="true"><AiBrandMark :size="18" compact /></div>
                 <div class="ai-turn-content">
-                  <div class="ai-prose" :class="{ 'is-streaming': turn.streaming }" v-html="formatBubbleHtml(turn.text)" />
+                  <div class="ai-prose" :class="{ 'is-streaming': turn.streaming }" @click="onProseClick" v-html="formatBubbleHtml(turn.text)" />
+
+                  <AiActionCards
+                    v-if="turn.siteActions?.length"
+                    :actions="turn.siteActions"
+                    role="dealer"
+                    :request="request"
+                    @navigate="(view, params) => emit('navigate', view, params)"
+                    @refresh="loadProjects"
+                  />
 
                   <button
                     v-if="turn.manualSource"

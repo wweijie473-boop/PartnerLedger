@@ -7,8 +7,10 @@ import { copyText } from '../ui/clipboard.js'
 import { createHttpProjectRepository } from '../channel/httpProjects.js'
 import { formatCents } from '../channel/quoteMoney.js'
 import { createAiSessionStore } from './aiChatSessions.js'
+import AiActionCards from './AiActionCards.vue'
 import AiBrandMark from './AiBrandMark.vue'
 import AiWorkspaceActions from './AiWorkspaceActions.vue'
+import { handleAiLinkClick, navigateInternalPath } from './aiActionHelper.js'
 import { formatBubbleHtml } from './aiMarkdown.js'
 import { buildMorningBriefing } from './aiMorningBriefing.js'
 import { shouldSendOnEnter, useAiWorkspacePreferences } from './aiWorkspacePreferences.js'
@@ -724,9 +726,23 @@ async function dispatch(value) {
     controller.signal.addEventListener('abort', onParentAbort, { once: true })
     isStreaming.value = true
     try {
+      const ensureStreamingTurn = () => {
+        if (!streamingTurn) {
+          streamingTurn = reactive({ id: ++turnId, role: 'assistant', text: '', streaming: true, siteActions: [] })
+          turns.value.push(streamingTurn)
+          working.value = '正在流式生成回答'
+        }
+        if (!Array.isArray(streamingTurn.siteActions)) streamingTurn.siteActions = []
+        return streamingTurn
+      }
       await streamWorkspaceChat({
         messages: history,
         provider: currentWorkspaceModel(),
+        pageContext: {
+          path: `/login/${props.role}?view=ai-assistant`,
+          view: 'ai-assistant',
+          title: isVendor.value ? '厂商 AI 工作台' : '客户 AI 采购助手',
+        },
         signal: runCtrl.signal,
         onStatus(label) {
           if (!disposed.value && label) working.value = label
@@ -734,14 +750,21 @@ async function dispatch(value) {
         onRoute(route) {
           routedSkill = route
         },
+        onAction(action) {
+          if (disposed.value || !action?.type) return
+          const target = ensureStreamingTurn()
+          target.siteActions.push(action)
+          if (action.type === 'navigate' && action.auto_open && action.path) {
+            navigateInternalPath(action.path, props.role, (view, params) => emit('navigate', view, params))
+          } else if (action.type === 'refresh') {
+            emit('badges-changed')
+          }
+          nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight })
+        },
         onDelta(chunk) {
           if (disposed.value) return
-          if (!streamingTurn) {
-            streamingTurn = reactive({ id: ++turnId, role: 'assistant', text: '', streaming: true })
-            turns.value.push(streamingTurn)
-            working.value = '正在流式生成回答'
-          }
-          streamingTurn.text += chunk
+          const target = ensureStreamingTurn()
+          target.text += chunk
           nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight })
         },
         onDone({ links }) {
@@ -1032,7 +1055,16 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
               <div class="ai-assistant-row">
                 <div class="ai-assistant-badge" aria-hidden="true"><AiBrandMark :size="18" compact /></div>
                 <div class="ai-turn-content">
-                  <div class="ai-prose" :class="{ 'is-streaming': turn.streaming }" v-html="formatBubbleHtml(turn.text)" />
+                  <div class="ai-prose" :class="{ 'is-streaming': turn.streaming }" @click="e => handleAiLinkClick(e, role, (v, p) => emit('navigate', v, p))" v-html="formatBubbleHtml(turn.text)" />
+
+                  <AiActionCards
+                    v-if="turn.siteActions?.length"
+                    :actions="turn.siteActions"
+                    :role="role"
+                    :request="request"
+                    @navigate="(v, p) => emit('navigate', v, p)"
+                    @refresh="emit('badges-changed')"
+                  />
 
                   <div v-if="turn.approval" class="ai-result">
                     <div class="ai-result-head">

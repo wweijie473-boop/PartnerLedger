@@ -7,6 +7,7 @@ import CarbonPageHeader from './ui/CarbonPageHeader.vue'
 import { effectiveMemberRole, memberRoleLabels, workspacePages, workspaceShortcuts } from './workspaceNavigation.js'
 import AiWorkspace from './live/AiWorkspace.vue'
 import RoleAiWorkspace from './live/RoleAiWorkspace.vue'
+import GlobalAiCopilot from './live/GlobalAiCopilot.vue'
 import LiveVisits from './live/LiveVisits.vue'
 import LiveOpportunities from './live/LiveOpportunities.vue'
 import ManufacturerStorefront from './live/ManufacturerStorefront.vue'
@@ -70,6 +71,28 @@ const memberRoleText = computed(() => memberRoleLabels[memberRole.value] || memb
 const navigation = computed(() => workspacePages(entry.value, { directView: entryParams.get('view'), memberRole: memberRole.value }))
 const currentPage = computed(() => navigation.value.find(page => page.id === view.value))
 const shortcuts = computed(() => workspaceShortcuts(navigation.value, entry.value))
+const showGlobalCopilot = computed(() => {
+  if (!user.value || !organization.value) return false
+  if (view.value === 'requirement' || view.value === 'ai-assistant') return false
+  if (isDealer.value && memberRole.value === 'ENGINEER') return false
+  return isDealer.value || isManufacturer.value || isCustomer.value
+})
+const currentPageContext = computed(() => {
+  void navigationRevision.value
+  const currentView = view.value
+  const params = new URLSearchParams(location.search)
+  return {
+    path: location.pathname + (location.search || ''),
+    view: currentView,
+    title: currentPage.value?.label || (currentView === 'overview' ? `${kindLabel.value}工作总览` : currentView === 'account' ? '账号与组织' : '工作台'),
+    project_id: params.get('project') || '',
+    order_id: params.get('order_id') || '',
+  }
+})
+function refreshActivePage() {
+  navigationRevision.value += 1
+  loadBadges()
+}
 
 const badgeState = ref({ total: 0, pages: {}, items: [] })
 const liveToast = ref(null)
@@ -593,6 +616,16 @@ function openOpportunity(id = '', projectId = '') {
       </section>
     </template>
     <footer class="live-links"><a href="/">平台首页</a></footer>
+    <GlobalAiCopilot
+      v-if="showGlobalCopilot"
+      :role="entry"
+      :member-role="memberRole"
+      :organization-name="organization.name"
+      :page-context="currentPageContext"
+      :request="authenticated"
+      @navigate="navigate"
+      @refresh="refreshActivePage"
+    />
   </WorkspaceShell>
 </template>
 

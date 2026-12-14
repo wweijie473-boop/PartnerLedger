@@ -23,7 +23,7 @@ export { workspaceSkills, skillShortcuts }
 
 const draftPath = id => '/api/channel/v1/projects/' + encodeURIComponent(id) + '/inquiry-draft'
 
-export function useAiConversation(props, log) {
+export function useAiConversation(props, log, hooks = {}) {
   const repo = createHttpProjectRepository(props.request)
   const visitsRepo = createHttpVisitRepository(props.request)
   const controller = new AbortController()
@@ -428,9 +428,24 @@ export function useAiConversation(props, log) {
       isStreaming.value = true
       let streamRes
       try {
+        const ensureStreamingTurn = () => {
+          if (!streamingTurn) {
+            streamingTurn = reactive({ id: ++turnId, role: 'assistant', text: '', streaming: true, siteActions: [] })
+            turns.value.push(streamingTurn)
+            working.value = '正在流式生成回答'
+          }
+          if (!Array.isArray(streamingTurn.siteActions)) streamingTurn.siteActions = []
+          return streamingTurn
+        }
         streamRes = await streamFn({
           messages: buildConversationHistory(),
           provider,
+          pageContext: {
+            path: '/login/dealer?view=requirement',
+            view: 'requirement',
+            title: '代理商 AI 工作台',
+            project_id: selectedId.value || '',
+          },
           signal: runCtrl.signal,
           onStatus(label) {
             if (!disposed.value && label) working.value = label
@@ -438,14 +453,19 @@ export function useAiConversation(props, log) {
           onRoute(route) {
             routedSkill = route
           },
+          onAction(action) {
+            if (disposed.value || !action?.type) return
+            const target = ensureStreamingTurn()
+            target.siteActions.push(action)
+            hooks.onSiteAction?.(action)
+            nextTick(() => {
+              if (log?.value) log.value.scrollTop = log.value.scrollHeight
+            })
+          },
           onDelta(chunk) {
             if (disposed.value) return
-            if (!streamingTurn) {
-              streamingTurn = reactive({ id: ++turnId, role: 'assistant', text: '', streaming: true })
-              turns.value.push(streamingTurn)
-              working.value = '正在流式生成回答'
-            }
-            streamingTurn.text += chunk
+            const target = ensureStreamingTurn()
+            target.text += chunk
             nextTick(() => {
               if (log?.value) log.value.scrollTop = log.value.scrollHeight
             })

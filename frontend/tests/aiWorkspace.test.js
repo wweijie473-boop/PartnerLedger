@@ -5,6 +5,7 @@ import { currentWorkspaceModel, saveSession, saveWorkspaceModel } from '../src/a
 import { createAiSessionStore } from '../src/live/aiChatSessions.js'
 import { createWorkflowJournal } from '../src/live/aiWorkflowJournal.js'
 import { formatBubbleHtml } from '../src/live/aiMarkdown.js'
+import { parseInternalPath } from '../src/live/aiActionHelper.js'
 import { routeLocalWorkspace } from '../src/live/aiSkillCatalog.js'
 import { streamWorkspaceChat } from '../src/live/aiStreamClient.js'
 import { shouldSendOnEnter, useAiWorkspacePreferences } from '../src/live/aiWorkspacePreferences.js'
@@ -660,4 +661,68 @@ test('富文本渲染安全转义并支持标题、列表与表格', () => {
   assert.match(html, /&lt;script&gt;/)
   assert.match(html, /class="ai-md-list"/)
   assert.match(html, /class="ai-md-table"/)
+})
+
+test('站内 Markdown 链接安全白名单渲染并拦截外链与脚本注入', () => {
+  const html = formatBubbleHtml('前往 [客户档案管理](/login/dealer?view=customers&order_id=12) 或 [表格工作台](/tables)，屏蔽 [坏链](javascript:alert(1))、[外链](https://evil.example/x)、[协议相对](//evil.example/x)。')
+  assert.match(html, /<a href="\/login\/dealer\?view=customers&amp;order_id=12" class="ai-md-link" data-ai-nav="\/login\/dealer\?view=customers&amp;order_id=12">客户档案管理<\/a>/)
+  assert.match(html, /<a href="\/tables" class="ai-md-link" data-ai-nav="\/tables">表格工作台<\/a>/)
+  assert.doesNotMatch(html, /href="javascript:/i)
+  assert.doesNotMatch(html, /href="https:\/\/evil/)
+  assert.doesNotMatch(html, /href="\/\/evil/)
+  assert.match(html, /\[坏链\]\(javascript:alert\(1\)\)/)
+
+  assert.deepEqual(parseInternalPath('/login/customer?view=retail-orders&order_id=901'), {
+    href: '/login/customer?view=retail-orders&order_id=901',
+    pathname: '/login/customer',
+    portal: 'customer',
+    view: 'retail-orders',
+    params: { order_id: '901' },
+  })
+  assert.equal(parseInternalPath('https://evil.example/phish'), null)
+  assert.equal(parseInternalPath('//evil.example/phish'), null)
+})
+
+test('流式客户端透传 page_context 并解析 event: action 站点控制指令', async () => {
+  const globals = Object.getOwnPropertyDescriptors(globalThis)
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: memoryStorage() })
+  const receivedBodies = []
+  const actions = []
+  let text = ''
+  const sseBody = [
+    'event: action\ndata: {"type":"navigate","path":"/tables","label":"表格工作台","auto_open":false}\n\n',
+    'event: delta\ndata: {"text":"已调出 [表格工作台](/tables)。"}\n\n',
+    'event: done\ndata: {"links":[],"model":"test-model"}\n\n',
+  ].join('')
+
+  const fetchImpl = async (_path, options) => {
+    receivedBodies.push(JSON.parse(options.body))
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sseBody))
+        controller.close()
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  }
+
+  try {
+    saveSession({ token: 'stream-action-test', expiresAt: Date.now() + 60000 })
+    const pageContext = { path: '/login/dealer?view=customers', view: 'customers', title: '客户档案' }
+    await streamWorkspaceChat({
+      messages: [{ role: 'user', content: '把表格链接调出来' }],
+      pageContext,
+      fetchImpl,
+      onAction: act => actions.push(act),
+      onDelta: chunk => { text += chunk },
+    })
+    assert.deepEqual(receivedBodies[0].page_context, pageContext)
+    assert.equal(actions.length, 1)
+    assert.equal(actions[0].type, 'navigate')
+    assert.equal(actions[0].path, '/tables')
+    assert.equal(text, '已调出 [表格工作台](/tables)。')
+  } finally {
+    saveSession(null)
+    if (globals.sessionStorage) Object.defineProperty(globalThis, 'sessionStorage', globals.sessionStorage)
+    else delete globalThis.sessionStorage
+  }
 })

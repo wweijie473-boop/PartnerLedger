@@ -60,8 +60,9 @@ func (s server) chatWorkspace(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Messages []ai.ChatMessage         `json:"messages"`
-		Provider *ai.WorkspaceModelConfig `json:"provider,omitempty"`
+		Messages    []ai.ChatMessage         `json:"messages"`
+		Provider    *ai.WorkspaceModelConfig `json:"provider,omitempty"`
+		PageContext *aiPageContext           `json:"page_context,omitempty"`
 	}
 	if !decodeWithLimit(c, &input, 64<<10) {
 		return
@@ -112,8 +113,9 @@ func (s server) streamWorkspace(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Messages []ai.ChatMessage         `json:"messages"`
-		Provider *ai.WorkspaceModelConfig `json:"provider,omitempty"`
+		Messages    []ai.ChatMessage         `json:"messages"`
+		Provider    *ai.WorkspaceModelConfig `json:"provider,omitempty"`
+		PageContext *aiPageContext           `json:"page_context,omitempty"`
 	}
 	if !decodeWithLimit(c, &input, 64<<10) {
 		return
@@ -171,6 +173,27 @@ func (s server) streamWorkspace(c *gin.Context) {
 		data.Customer:     "企业客户",
 	}[kind]
 	actorHeader := fmt.Sprintf("日期：%s | %s：%s | 当前经办账号：%s", today, roleLabel, actor.Organization.Name, actor.Username)
+	if input.PageContext != nil {
+		var parts []string
+		if t := strings.TrimSpace(input.PageContext.Title); t != "" {
+			parts = append(parts, t)
+		}
+		if p := strings.TrimSpace(input.PageContext.Path); p != "" {
+			parts = append(parts, p)
+		}
+		if pid := strings.TrimSpace(input.PageContext.ProjectID); pid != "" {
+			parts = append(parts, "当前项目 #"+pid)
+		}
+		if oid := strings.TrimSpace(input.PageContext.OrderID); oid != "" {
+			parts = append(parts, "当前订单 #"+oid)
+		}
+		if len(parts) > 0 {
+			actorHeader += " | 当前所在网页：" + strings.Join(parts, " · ")
+		}
+	}
+	emitAction := func(act any) {
+		writeEvent("action", act)
+	}
 
 	cb := ai.StreamCallbacks{
 		OnStatus: func(label string) {
@@ -201,7 +224,7 @@ func (s server) streamWorkspace(c *gin.Context) {
 	case data.Reseller:
 		err = streamer.StreamWorkspace(ctx, actorHeader, input.Messages,
 			func(toolCtx context.Context, name string, args json.RawMessage) (string, string, string, error) {
-				return s.executeDealerReadTool(toolCtx, actor, name, args)
+				return s.executeDealerReadToolWithAction(toolCtx, actor, name, args, emitAction)
 			},
 			cb,
 		)
@@ -214,7 +237,7 @@ func (s server) streamWorkspace(c *gin.Context) {
 			RawRouteMode: true,
 		}, input.Messages,
 			func(toolCtx context.Context, name string, args json.RawMessage) (string, string, string, error) {
-				return s.executeVendorReadTool(toolCtx, actor, name, args)
+				return s.executeVendorReadToolWithAction(toolCtx, actor, name, args, emitAction)
 			},
 			cb,
 		)
@@ -227,7 +250,7 @@ func (s server) streamWorkspace(c *gin.Context) {
 			RawRouteMode: true,
 		}, input.Messages,
 			func(toolCtx context.Context, name string, args json.RawMessage) (string, string, string, error) {
-				return s.executeCustomerReadTool(toolCtx, actor, name, args)
+				return s.executeCustomerReadToolWithAction(toolCtx, actor, name, args, emitAction)
 			},
 			cb,
 		)

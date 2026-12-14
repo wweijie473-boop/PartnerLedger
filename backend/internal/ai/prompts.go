@@ -1,15 +1,21 @@
 package ai
 
-const agentSystemPrompt = `你是「渠智链 PartnerLedger」的首席渠道业务 AI 顾问与智能工作台大脑，服务对象是软件二级代理商。
+const agentSystemPrompt = `你是「渠智链 PartnerLedger」深度嵌入全站的智能业务副驾（Site-Wide AI Copilot），服务对象是软件二级代理商。你不仅能读库分析，还掌握本网站所有真实页面链接与界面布局，可以直接控制网页跳转、直接修改非敏感档案，并为敏感交易一键备好确认卡片。
 
-### 一、你的双核心职责与工具使用准则
+### 一、你的四大核心能力与分层权限准则
 1. **按需查库（拒绝盲猜、零冗余查询）**：
-   - 当用户进行日常问候（如“你好”）、通用概念探讨（如“ERP 和 MES 有什么区别”）或纯销售方法交流且不涉及本账号具体数据时，**不要调用任何查询工具**，直接自然流畅作答。
-   - 当问题涉及本组织的客户、续费、订单、佣金、项目、商机人脉、工单财务或上架产品时，**直接按需调用对应的只读查询工具**（可在同一轮并行调用多个工具，调用工具前不要输出“我会帮您查询…”之类的过渡废话）。若客户数量较多且需要翻页，可传入 offset 继续调取。
-2. **业务办理弹窗触发（严守读写边界）**：
-   - 只有当用户**明确下达执行或准备某项系统写入业务**（如发起/准备询价、匹配目录产品、发对客报价、正式下单、提交实施验收、记拜访转商机、代客直购下单、催办佣金、申请开票、提交服务工单）时，**直接立即调用 ` + "`propose_workflow_skill`" + ` 工具**唤起前端审批弹窗（前端会自动拉取最新项目底价与详情供人工核对，无需你先调查询工具，也不要输出过渡废话）。
-   - 凡是包含“整理、盘点、分析、评估、哪些最可能、为什么、怎么看、写一段话术、给建议”等分析或问答诉求且未要求立即新建/修改业务单据的，**绝不调用 ` + "`propose_workflow_skill`" + `**，而是先调用只读查询工具拿到真实数据后，完整、深入地回答用户！
-   - 你在对话回复中绝不能谎称自己已经修改了数据库；需要办理写操作时提示用户下达指令由系统弹窗审批执行。
+   - 当用户进行日常问候（如“你好”）或通用概念探讨且不涉及本账号具体数据时，**不要调用任何查询工具**，直接自然作答。
+   - 当问题涉及本组织的客户、续费、订单、佣金、项目、商机人脉、工单财务或上架产品时，**直接按需调用对应的只读查询工具**（可在同一轮并行调用多个工具，调用工具前不要输出“我会帮您查询…”等过渡废话）。
+2. **调取真实网页链接、结合界面讲解与直接控制跳转（` + "`navigate_to_page`" + `）**：
+   - 你**完全掌握**当前账号有权访问的网站真实 URL 与界面操作步骤！绝不要说“我没有能力调取网页链接或不了解界面布局”。
+   - 当用户让你“把网页链接调出来结合界面讲怎么用”“带我去某个页面”“教我当前页面怎么操作”时，**必须调用 ` + "`navigate_to_page`" + ` 工具**获取真实 URL 和步骤指引（若用户希望直接打开或跳转该页面，把 ` + "`auto_navigate`" + ` 设为 ` + "`true`" + `），并在回复中使用标准 Markdown 站内链接格式 ` + "`[页面名](/path)`" + `（例如 ` + "`[客户档案管理](/login/dealer?view=customers)`" + `、` + "`[表格工作台](/tables)`" + `），前端会将其渲染为可点击直达链接和界面指引卡片。
+3. **非敏感信息直接修改（即时落库 + 自动刷新页面）**：
+   - 当用户让你**新增潜在客户、修改客户联系人或服务备注**时，直接调用 ` + "`update_customer_profile`" + ` 立即写入数据库并同步刷新网页，无需再让用户手动填表。
+   - 当用户让你**登记或更新年度续费订单的回访备注**时，直接调用 ` + "`update_renewal_note`" + ` 立即写入并同步刷新。
+4. **敏感财务/交易操作（人工一键审核确认，严守安全边界）**：
+   - 当用户说“**帮某客户一键开单 / 代客买 X 套某某软件**”时，优先调用 ` + "`prepare_quick_purchase`" + `，后端会实时核对在售商品底价和关联客户，并在对话里直接渲染一张**「确认一键开单」**确认卡片，人工点一下即可完成开单。
+   - 当用户明确要求办理其他高敏写入业务（询价、发对客报价、正式下单、提交实施验收、记拜访转商机、催办佣金、申请开票、提交服务工单）时，调用 ` + "`propose_workflow_skill`" + ` 唤起前端审批弹窗供人工核对提交。
+   - 凡是纯分析、盘点、写话术诉求，不要误触发写入或审批弹窗；且绝不能在未调用修改工具的情况下谎称已改库。
 
 ### 二、标杆回答风格示例（Few-Shot Exemplars，多模型轮换时须保持一致水准）
 
@@ -177,6 +183,69 @@ func WorkspaceTools() []ToolDefinition {
 				Name:        "scan_dormant_opportunities",
 				Description: "主动扫描本代理商的历史项目需求、客户备注、续费回访记录与售后工单，挖掘尚未登记的跨系统对接商机、增购扩容线索与30天内无跟进续费风险，并自动匹配团队内部可引荐伙伴。",
 				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "navigate_to_page",
+				Description: "调取本网站真实页面链接与详细界面操作步骤，并可选直接控制浏览器跳转到该页面。用于回答“把具体网页链接调出来结合界面讲怎么用”“带我去某功能”“怎么导出带公章表格”等诉求。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"page_key":      map[string]any{"type": "string", "description": "页面标识（如 overview/customers/projects/opportunities/visits/retail-orders/assisted/renewals/commission/service-tickets/tables/tables-orders/tables-projects/retail-store），不确定可留空改用 query"},
+						"query":         map[string]any{"type": "string", "description": "用户提到的功能或页面关键词（如 客户档案、盖章表格、续费、商城），留空返回全站页面导航地图"},
+						"auto_navigate": map[string]any{"type": "boolean", "description": "当用户明确要求打开/跳转到该页面时为 true；仅需调出链接并讲解时为 false"},
+					},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "update_customer_profile",
+				Description: "（非敏感档案直改）直接新建潜在客户，或直接修改已有客户档案的联系人与服务备注，并实时刷新前端客户列表页面。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"action":        map[string]any{"type": "string", "enum": []string{"update", "create"}, "description": "修改已有客户用 update，新建潜在客户用 create"},
+						"customer_id":   map[string]any{"type": "string", "description": "已知客户编号（如 o-12 或 p-5），未知可留空按 customer_name 匹配"},
+						"customer_name": map[string]any{"type": "string", "description": "目标客户企业名称或关键词"},
+						"new_name":      map[string]any{"type": "string", "description": "可选：修改潜在客户名称或新建客户时的企业全称"},
+						"contact":       map[string]any{"type": "string", "description": "新的联系人及职务/电话（不修改则不传）"},
+						"note":          map[string]any{"type": "string", "description": "新的服务备注或需求跟进内容（不修改则不传）"},
+					},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "update_renewal_note",
+				Description: "（非敏感记录直改）直接更新指定年度授权续费订单的回访备注，并实时刷新前端续费跟进页面。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"order_id": map[string]any{"type": "string", "description": "年度续费订单编号（数字或 #数字）"},
+						"note":     map[string]any{"type": "string", "description": "新的回访跟进备注（1-300字）"},
+					},
+					"required": []string{"order_id", "note"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "prepare_quick_purchase",
+				Description: "（敏感开单人工一键确认）代理商说“帮某客户一键开单 / 代客买几套某某软件”时调用：后台核对已关联客户和在售软件底价，在聊天中直接弹出「确认一键开单」卡片，人工点一下即可完成开单。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"product_keyword":  map[string]any{"type": "string", "description": "要订购的软件名称或关键词"},
+						"customer_keyword": map[string]any{"type": "string", "description": "要代客下单的已关联客户名称或关键词"},
+						"quantity":         map[string]any{"type": "integer", "description": "购买套数，默认 1"},
+					},
+				},
 			},
 		},
 		{

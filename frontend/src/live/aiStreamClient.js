@@ -4,9 +4,11 @@ import { currentSession, saveSession } from '../auth-session.js'
 export async function streamWorkspaceChat({
   messages,
   provider,
+  pageContext,
   signal,
   onStatus,
   onRoute,
+  onAction,
   onDelta,
   onDone,
   fetchImpl = globalThis.fetch,
@@ -28,7 +30,11 @@ export async function streamWorkspaceChat({
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
       },
-      body: JSON.stringify(provider ? { messages, provider } : { messages }),
+      body: JSON.stringify({
+        messages,
+        ...(provider ? { provider } : {}),
+        ...(pageContext ? { page_context: pageContext } : {}),
+      }),
       signal: requestSignal,
       cache: 'no-store',
       redirect: 'error',
@@ -83,6 +89,8 @@ export async function streamWorkspaceChat({
     } else if (eventName === 'route' && payload?.intent) {
       routed = payload
       onRoute?.(payload)
+    } else if (eventName === 'action' && payload?.type) {
+      onAction?.(payload)
     } else if (eventName === 'delta' && typeof payload?.text === 'string' && payload.text) {
       streamedAny = true
       onDelta?.(payload.text)
