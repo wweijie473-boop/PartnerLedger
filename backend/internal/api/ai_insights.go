@@ -158,7 +158,7 @@ func (s server) scanDormantOpportunities(ctx context.Context, actor data.User) (
 		Select("p.id, p.title, p.requirement, c.name AS customer").
 		Joins("JOIN pl_organizations c ON c.id = p.customer_id").
 		Where("p.reseller_id = ?", actor.OrganizationID).
-		Order("p.updated_at DESC").Limit(60).Scan(&projects).Error; err != nil {
+		Order("p.id DESC").Limit(60).Scan(&projects).Error; err != nil {
 		return report, err
 	}
 	for _, p := range projects {
@@ -229,23 +229,24 @@ func (s server) scanDormantOpportunities(ctx context.Context, actor data.User) (
 		ID           uint64
 		Customer     string
 		ProductName  string
-		ExpiresAt    *time.Time
+		RenewalDueOn *time.Time
 		FollowupNote string
 	}
-	cutoff := now.AddDate(0, 0, 35)
+	cutoff := now.AddDate(0, 0, 35).Format(time.DateOnly)
 	if err := s.db.WithContext(ctx).Table("pl_retail_orders AS o").
-		Select("o.id, c.name AS customer, o.product_name, o.expires_at, COALESCE(n.note, '') AS followup_note").
+		Select("o.id, c.name AS customer, o.product_name, o.renewal_due_on, COALESCE(n.note, '') AS followup_note").
 		Joins("JOIN pl_organizations c ON c.id = o.customer_id").
 		Joins("LEFT JOIN pl_dealer_renewal_notes n ON n.order_id = o.id").
-		Where("o.reseller_id = ? AND o.expires_at IS NOT NULL AND o.expires_at <= ? AND o.status <> 'declined'", actor.OrganizationID, cutoff).
-		Order("o.expires_at ASC").Limit(25).Scan(&renewals).Error; err != nil {
+		Where("o.reseller_id = ? AND o.renewal_due_on IS NOT NULL AND o.renewal_due_on <= ? AND o.status <> 'declined'", actor.OrganizationID, cutoff).
+		Order("o.renewal_due_on ASC, o.id ASC").Limit(25).Scan(&renewals).Error; err != nil {
 		return report, err
 	}
 	for _, r := range renewals {
-		if r.ExpiresAt == nil {
+		if r.RenewalDueOn == nil {
 			continue
 		}
-		daysLeft := int(math.Ceil(r.ExpiresAt.Sub(now).Hours() / 24))
+		dueLocal := time.Date(r.RenewalDueOn.Year(), r.RenewalDueOn.Month(), r.RenewalDueOn.Day(), 23, 59, 59, 0, chinaTime)
+		daysLeft := int(math.Ceil(dueLocal.Sub(now).Hours() / 24))
 		if daysLeft < -15 {
 			continue
 		}
@@ -278,7 +279,7 @@ func (s server) scanDormantOpportunities(ctx context.Context, actor data.User) (
 				Customer:          r.Customer,
 				SourceType:        "renewal",
 				SourceLabel:       fmt.Sprintf("直购订单 #%d · %s", r.ID, r.ProductName),
-				Excerpt:           fmt.Sprintf("%s 到期日 %s（%s）", r.ProductName, r.ExpiresAt.In(chinaTime).Format(time.DateOnly), label),
+				Excerpt:           fmt.Sprintf("%s 到期日 %s（%s）", r.ProductName, r.RenewalDueOn.Format(time.DateOnly), label),
 				MatchedPartners:   []dormantPartnerMatch{},
 				RecommendedAction: "建议立即回访客户确认使用满意度与续费/增购意向。",
 				DraftPrompt:       fmt.Sprintf("客户「%s」的 %s（订单 #%d）即将到期，帮我写一段自然得体的续费关怀与增购探询微信", r.Customer, r.ProductName, r.ID),
@@ -288,18 +289,18 @@ func (s server) scanDormantOpportunities(ctx context.Context, actor data.User) (
 
 	// 4. Scan open service tickets for integration / migration pain points.
 	var tickets []struct {
-		ID          uint64
-		Subject     string
-		Description string
+		ID      uint64
+		Subject string
+		Detail  string
 	}
 	if err := s.db.WithContext(ctx).Table("pl_channel_service_tickets").
-		Select("id, subject, description").
+		Select("id, subject, detail").
 		Where("reseller_id = ? AND status <> 'closed'", actor.OrganizationID).
-		Order("updated_at DESC").Limit(30).Scan(&tickets).Error; err != nil {
+		Order("created_at DESC, id DESC").Limit(30).Scan(&tickets).Error; err != nil {
 		return report, err
 	}
 	for _, tk := range tickets {
-		rule, kw, ok := detectDormantSignal(tk.Subject + " " + tk.Description)
+		rule, kw, ok := detectDormantSignal(tk.Subject + " " + tk.Detail)
 		if !ok {
 			continue
 		}
@@ -312,7 +313,7 @@ func (s server) scanDormantOpportunities(ctx context.Context, actor data.User) (
 			Customer:          "渠道工单关联客户",
 			SourceType:        "ticket",
 			SourceLabel:       fmt.Sprintf("服务工单 #%d · %s", tk.ID, tk.Subject),
-			Excerpt:           trimExcerpt(tk.Description, 90),
+			Excerpt:           trimExcerpt(tk.Detail, 90),
 			TargetSystem:      strings.ToUpper(rule.target),
 			MatchedPartners:   partners,
 			RecommendedAction: fmt.Sprintf("售后工单暴露「%s」痛点，可在解决工单后顺势推进实施/对接增值服务。", kw),
@@ -649,7 +650,7 @@ func (s server) buildVendorKnowledgeHealth(ctx context.Context, actor data.User)
 	var reqs []string
 	_ = s.db.WithContext(ctx).Table("pl_channel_projects").
 		Where("manufacturer_id = ?", actor.OrganizationID).
-		Order("updated_at DESC").Limit(50).Pluck("requirement", &reqs).Error
+		Order("id DESC").Limit(50).Pluck("requirement", &reqs).Error
 
 	topics := []string{"财务", "库存", "采购", "生产排程", "MES", "WMS", "私有部署", "云部署", "质检", "OA", "合同"}
 	counts := map[string]int{}
@@ -1133,18 +1134,18 @@ func (s server) tableStudioAssist(c *gin.Context) {
 			return
 		}
 		var rows []struct {
-			ID          uint64
-			Customer    string
-			ProductName string
-			ExpiresAt   *time.Time
-			Note        string
+			ID           uint64
+			Customer     string
+			ProductName  string
+			RenewalDueOn *time.Time
+			Note         string
 		}
 		if err := s.db.WithContext(c.Request.Context()).Table("pl_retail_orders AS o").
-			Select("o.id, c.name AS customer, o.product_name, o.expires_at, COALESCE(n.note, '') AS note").
+			Select("o.id, c.name AS customer, o.product_name, o.renewal_due_on, COALESCE(n.note, '') AS note").
 			Joins("JOIN pl_organizations c ON c.id = o.customer_id").
 			Joins("LEFT JOIN pl_dealer_renewal_notes n ON n.order_id = o.id").
-			Where("o.reseller_id = ? AND o.expires_at IS NOT NULL AND o.status <> 'declined'", actor.OrganizationID).
-			Order("o.expires_at ASC").Limit(200).Scan(&rows).Error; err != nil {
+			Where("o.reseller_id = ? AND o.renewal_due_on IS NOT NULL AND o.status <> 'declined'", actor.OrganizationID).
+			Order("o.renewal_due_on ASC, o.id ASC").Limit(200).Scan(&rows).Error; err != nil {
 			retailRespond(c, nil, err)
 			return
 		}
@@ -1153,9 +1154,10 @@ func (s server) tableStudioAssist(c *gin.Context) {
 		for _, r := range rows {
 			exp := ""
 			days := ""
-			if r.ExpiresAt != nil {
-				exp = r.ExpiresAt.In(chinaTime).Format(time.DateOnly)
-				days = strconv.Itoa(int(math.Ceil(r.ExpiresAt.Sub(now).Hours() / 24)))
+			if r.RenewalDueOn != nil {
+				exp = r.RenewalDueOn.Format(time.DateOnly)
+				dueLocal := time.Date(r.RenewalDueOn.Year(), r.RenewalDueOn.Month(), r.RenewalDueOn.Day(), 23, 59, 59, 0, chinaTime)
+				days = strconv.Itoa(int(math.Ceil(dueLocal.Sub(now).Hours() / 24)))
 			}
 			recs = append(recs, []string{strconv.FormatUint(r.ID, 10), r.Customer, r.ProductName, exp, days, r.Note})
 		}

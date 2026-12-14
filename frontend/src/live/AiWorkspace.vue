@@ -479,7 +479,7 @@ function onEnter(event) {
               <UiIcon name="zap" :size="14" />
               <span>{{ dormantLoading ? '正在扫描台账…' : '扫描沉睡商机' }}</span>
             </button>
-            <a href="/tables" class="ai-starter-chip">
+            <a href="/tables" class="ai-starter-chip" style="text-decoration: none">
               <UiIcon name="catalog" :size="14" />
               <span>AI 选型表与盖章工作台</span>
             </a>
