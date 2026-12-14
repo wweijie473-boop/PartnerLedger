@@ -59,11 +59,11 @@ function submit(){
       <p class="op-muted">信息不足时继续留空。系统只按核对的业务能力推荐伙伴。</p>
     </template>
     <template v-else-if="mode === 'partner'">
-      <div class="op-fields"><label>伙伴名称或代称<input v-model="form.name" required maxlength="60" placeholder="例如：北城实施团队"></label>
+      <div class="op-fields"><label>合作公司 / 团队名称<input v-model="form.name" required maxlength="60" placeholder="例如：星辰软件开发有限公司 / 同事李工团队"></label>
         <label>团队内谁能引荐<input v-model="form.owner" required maxlength="60" placeholder="例如：王经理"></label></div>
       <OpportunityFields :form="form" require-category />
-      <label>合作依据（选填）<textarea v-autogrow v-model="form.evidence" rows="2" maxlength="500" placeholder="已授权的案例简述；没有合作记录就留空。"></textarea></label>
-      <p class="op-muted">只记录已获授权的业务能力和团队引荐人，不录入电话或私人通讯录。</p>
+      <label>详细能力说明与可开发项（写越清楚，AI 匹配越准）<textarea v-autogrow v-model="form.evidence" rows="3" maxlength="500" placeholder="例如：擅长开发 ID 接口、ERP 对接 MES/WMS、定制报工小程序，有 2 家制造厂落地案例。"></textarea></label>
+      <p class="op-muted">录入后，「商机拾遗」会自动把这里的能力和您的客户拜访记录做匹配，在 AI 副驾里也能一句查出。</p>
     </template>
     <template v-else-if="mode === 'introduce'">
       <div class="op-inset"><strong>{{ partner.name }}</strong><p>通过 {{ partner.owner }} 引荐。请先核实当前版本、排期和交付范围。</p></div>

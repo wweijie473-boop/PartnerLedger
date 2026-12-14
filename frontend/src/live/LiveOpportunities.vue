@@ -9,10 +9,11 @@ import '../channel/workspace.css'
 import '../channel/opportunities.css'
 
 const props = defineProps({ request: Function, scope: String, projectId: String, capture: Boolean })
-const emit = defineEmits(['project'])
+const emit = defineEmits(['project', 'navigate'])
 const raw = createHttpOpportunityRepository(props.request)
 const projectsRepo = createHttpProjectRepository(props.request)
 const desk = ref(null)
+const visitMatches = ref([])
 const projects = ref([])
 const selected = ref(new URLSearchParams(location.search).get('op') || '')
 const captureFor = ref(props.capture ? props.projectId : '')
@@ -40,10 +41,15 @@ async function refresh({ background = false } = {}) {
   const current = ++sequence
   pendingReads++
   try {
-    const [snapshot, records] = await Promise.all([raw.opportunityDesk(), background ? null : projectsRepo.list()])
+    const [snapshot, records, analysis] = await Promise.all([
+      raw.opportunityDesk(),
+      background ? null : projectsRepo.list(),
+      props.request('/api/ai/insights/visit-opportunity-matches').catch(() => null),
+    ])
     if (alive && current === sequence) {
       desk.value = snapshot
       if (records) projects.value = records
+      if (analysis?.visits) visitMatches.value = analysis.visits
       error.value = ''
     }
   } catch (cause) {
@@ -103,8 +109,8 @@ onUnmounted(() => {
     <UiState v-else-if="error" state="error" title="无法访问商机台账" :description="error"><UiButton @click="refresh">重试</UiButton></UiState>
     <template v-else-if="desk">
       <div class="modal-actions"><UiButton compact @click="refresh">刷新协作进度</UiButton></div>
-      <OpportunityDesk :desk="desk" :repo="repo" :projects="projects" :selected="selected" :capture-for="captureFor" :refresh="refresh" live :locked="!!state.job && !state.busy"
-        @select="select" @capture-opened="captureOpened" @project="record => $emit('project',record.id)" @notice="notice = $event" />
+      <OpportunityDesk :desk="desk" :visit-matches="visitMatches" :repo="repo" :projects="projects" :selected="selected" :capture-for="captureFor" :refresh="refresh" live :locked="!!state.job && !state.busy"
+        @select="select" @capture-opened="captureOpened" @project="record => $emit('project',record.id)" @navigate="view => $emit('navigate', view)" @notice="notice = $event" />
     </template>
   </section>
 </template>

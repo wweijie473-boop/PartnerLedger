@@ -53,6 +53,10 @@ type channelPartner struct {
 	PartnerInput   `gorm:"embedded"`
 }
 
+func (p channelPartner) IDString() string {
+	return idString(p.ID)
+}
+
 type OpportunityInput struct {
 	Capability
 	Note string `json:"note"`

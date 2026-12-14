@@ -18,6 +18,9 @@ type channelVisit struct {
 	OwnerID        uint64
 	ProjectID      *uint64
 	OpportunityID  *uint64
+	VisitedAt      string
+	CustomerKey    string
+	CustomerName   string
 	Text           string
 	Main           string
 	Additional     string
@@ -43,11 +46,14 @@ type VisitRevisionInput struct {
 }
 
 type VisitDraft struct {
-	ProjectID  string `json:"projectId"`
-	Text       string `json:"text"`
-	Main       string `json:"main"`
-	Additional string `json:"additional"`
-	Reviewed   bool   `json:"reviewed"`
+	ProjectID    string `json:"projectId"`
+	VisitedAt    string `json:"visitedAt,omitempty"`
+	CustomerKey  string `json:"customerKey,omitempty"`
+	CustomerName string `json:"customerName,omitempty"`
+	Text         string `json:"text"`
+	Main         string `json:"main"`
+	Additional   string `json:"additional"`
+	Reviewed     bool   `json:"reviewed"`
 }
 
 type SaveVisitInput struct {
@@ -79,8 +85,17 @@ type DeletedVisit struct {
 
 func visitView(v channelVisit) VisitView {
 	return VisitView{
-		ID:            idString(v.ID),
-		VisitDraft:    VisitDraft{optionalID(v.ProjectID), v.Text, v.Main, v.Additional, v.Reviewed},
+		ID: idString(v.ID),
+		VisitDraft: VisitDraft{
+			ProjectID:    optionalID(v.ProjectID),
+			VisitedAt:    v.VisitedAt,
+			CustomerKey:  v.CustomerKey,
+			CustomerName: v.CustomerName,
+			Text:         v.Text,
+			Main:         v.Main,
+			Additional:   v.Additional,
+			Reviewed:     v.Reviewed,
+		},
 		OpportunityID: optionalID(v.OpportunityID), Confirmed: v.Confirmed, Revision: v.Revision, UpdatedAt: v.UpdatedAt,
 	}
 }
@@ -117,7 +132,11 @@ func (s Service) Visit(ctx context.Context, actor data.User, id uint64) (VisitVi
 
 func validateVisitDraft(draft VisitDraft) (VisitDraft, *uint64, error) {
 	draft.Text, draft.Main, draft.Additional = strings.TrimSpace(draft.Text), strings.TrimSpace(draft.Main), strings.TrimSpace(draft.Additional)
-	if !fits(draft.Text, 2000) || utf8.RuneCountInString(draft.Main) > 2000 || utf8.RuneCountInString(draft.Additional) > 2000 {
+	draft.VisitedAt = strings.TrimSpace(draft.VisitedAt)
+	draft.CustomerKey = strings.TrimSpace(draft.CustomerKey)
+	draft.CustomerName = strings.TrimSpace(draft.CustomerName)
+	if !fits(draft.Text, 2000) || utf8.RuneCountInString(draft.Main) > 2000 || utf8.RuneCountInString(draft.Additional) > 2000 ||
+		utf8.RuneCountInString(draft.VisitedAt) > 32 || utf8.RuneCountInString(draft.CustomerKey) > 40 || utf8.RuneCountInString(draft.CustomerName) > 120 {
 		return draft, nil, ErrInvalid
 	}
 	if draft.ProjectID == "" {
@@ -169,6 +188,7 @@ func (s Service) SaveVisit(ctx context.Context, actor data.User, id uint64, inpu
 			return ErrTransition
 		}
 		row.ProjectID, row.Text, row.Main, row.Additional = projectID, draft.Text, draft.Main, draft.Additional
+		row.VisitedAt, row.CustomerKey, row.CustomerName = draft.VisitedAt, draft.CustomerKey, draft.CustomerName
 		row.Reviewed, row.Confirmed = draft.Reviewed, false
 		row.Revision++
 		if err := tx.Save(&row).Error; err != nil {

@@ -346,34 +346,106 @@ func (s server) toolQueryOpportunitiesAndPartners(ctx context.Context, actor dat
 	if err != nil {
 		return "", err
 	}
-	kw := strings.ToLower(keyword)
+	visits, _ := s.channel.Visits(ctx, actor)
+	projectTitles := make(map[string]string)
+	if page, _, pErr := s.channel.ProjectReport(ctx, actor, ""); pErr == nil {
+		for _, p := range page.Items {
+			projectTitles[p.ID] = p.Title
+		}
+	}
+
+	kw := strings.ToLower(strings.TrimSpace(keyword))
+	kwTerms := extractMatchTerms(kw)
+	matchesKw := func(hay string) bool {
+		if kw == "" {
+			return true
+		}
+		low := strings.ToLower(hay)
+		if strings.Contains(low, kw) {
+			return true
+		}
+		for _, t := range kwTerms {
+			if strings.Contains(low, t) {
+				return true
+			}
+		}
+		return false
+	}
+
 	var b strings.Builder
 
-	b.WriteString("【团队合作伙伴人脉库】\n")
+	b.WriteString("【团队伙伴资源库（合作公司与同事能力）】\n")
 	pCount := 0
 	for _, partner := range desk.Partners {
-		line := fmt.Sprintf("%s %s %s %s %s %s", partner.Name, partner.Owner, partner.Category, partner.Source, partner.Target, partner.Evidence)
-		if kw != "" && !strings.Contains(strings.ToLower(line), kw) {
+		line := fmt.Sprintf("%s %s %s %s %s %s %s", partner.Name, partner.Owner, partner.Category, capabilityLabels[partner.Category], partner.Source, partner.Target, partner.Evidence)
+		if !matchesKw(line) {
 			continue
 		}
 		pCount++
-		capLabel := capabilityLabels[partner.Category]
-		if capLabel == "" {
-			capLabel = partner.Category
-		}
+		capLabel := fallbackText(capabilityLabels[partner.Category], partner.Category)
 		sysScope := strings.ToUpper(strings.Trim(partner.Source+" -> "+partner.Target, " ->"))
-		fmt.Fprintf(&b, "- 伙伴：%s | 内部引荐人：%s | 擅长能力：%s（系统范围：%s）| 历史合作依据：%s\n",
+		fmt.Fprintf(&b, "- 伙伴公司：%s | 内部引荐人：%s | 能力分类：%s（系统范围：%s）| 详细能力与案例：%s\n",
 			partner.Name, partner.Owner, capLabel, fallbackDash(sysScope), fallbackDash(partner.Evidence))
 	}
-	if pCount == 0 {
-		b.WriteString("- 暂无匹配的登记合作伙伴。\n")
+	if pCount == 0 && len(desk.Partners) > 0 && kw != "" {
+		b.WriteString("（未按关键词精确命中，列出全部已登记团队伙伴供核对：）\n")
+		for _, partner := range desk.Partners {
+			capLabel := fallbackText(capabilityLabels[partner.Category], partner.Category)
+			sysScope := strings.ToUpper(strings.Trim(partner.Source+" -> "+partner.Target, " ->"))
+			fmt.Fprintf(&b, "- 伙伴公司：%s | 内部引荐人：%s | 能力分类：%s（系统范围：%s）| 详细能力与案例：%s\n",
+				partner.Name, partner.Owner, capLabel, fallbackDash(sysScope), fallbackDash(partner.Evidence))
+		}
+	} else if len(desk.Partners) == 0 {
+		b.WriteString("- 团队伙伴库暂未录入合作公司资源，可前往 [商机拾遗](/login/dealer?view=opportunities) 录入。\n")
 	}
 
-	b.WriteString("\n【商机拾遗（团队附加商机台账）】\n")
+	b.WriteString("\n【我的客户拜访记录（含自动匹配到的团队伙伴）】\n")
+	vCount := 0
+	for _, v := range visits {
+		analyzed := matchVisitAgainstPartners(v, desk, projectTitles)
+		hay := analyzed.CustomerName + " " + analyzed.ProjectTitle + " " + analyzed.Text + " " + analyzed.Additional + " " + analyzed.VisitedAt
+		if !matchesKw(hay) {
+			continue
+		}
+		vCount++
+		cust := fallbackText(analyzed.CustomerName, "未指定客户")
+		proj := ""
+		if analyzed.ProjectTitle != "" {
+			proj = " | 关联项目：" + analyzed.ProjectTitle
+		}
+		partnerHint := "暂无自动匹配伙伴"
+		if len(analyzed.Matches) > 0 {
+			parts := make([]string, 0, len(analyzed.Matches))
+			for _, m := range analyzed.Matches {
+				parts = append(parts, fmt.Sprintf("%s（引荐人：%s，命中：%s）", m.Name, m.Owner, strings.Join(m.MatchedTerms, "/")))
+			}
+			partnerHint = "可承接伙伴：" + strings.Join(parts, "；")
+		}
+		fmt.Fprintf(&b, "- 拜访#%s | 时间：%s | 客户：%s%s | 记录：%s | %s\n",
+			analyzed.VisitID, fallbackDash(analyzed.VisitedAt), cust, proj, analyzed.Text, partnerHint)
+		if vCount >= 25 {
+			break
+		}
+	}
+	if vCount == 0 && len(visits) > 0 && kw != "" {
+		b.WriteString("（未按关键词精确命中拜访，列出最近拜访记录供核对：）\n")
+		for i, v := range visits {
+			if i >= 10 {
+				break
+			}
+			analyzed := matchVisitAgainstPartners(v, desk, projectTitles)
+			fmt.Fprintf(&b, "- 拜访#%s | 时间：%s | 客户：%s | 记录：%s\n",
+				analyzed.VisitID, fallbackDash(analyzed.VisitedAt), fallbackText(analyzed.CustomerName, "未指定客户"), analyzed.Text)
+		}
+	} else if len(visits) == 0 {
+		b.WriteString("- 暂无拜访记录，可在 [记拜访](/login/dealer?view=visits) 快速录入。\n")
+	}
+
+	b.WriteString("\n【正式商机台账】\n")
 	oCount := 0
 	for _, item := range desk.Items {
-		line := fmt.Sprintf("%s %s %s %s %s", item.ProjectTitle, item.Note, item.Category, item.Source, item.Target)
-		if kw != "" && !strings.Contains(strings.ToLower(line), kw) {
+		line := fmt.Sprintf("%s %s %s %s %s %s", item.ProjectTitle, item.Note, item.Category, capabilityLabels[item.Category], item.Source, item.Target)
+		if !matchesKw(line) {
 			continue
 		}
 		oCount++
@@ -381,7 +453,7 @@ func (s server) toolQueryOpportunitiesAndPartners(ctx context.Context, actor dat
 			item.ID, item.ProjectTitle, item.Note, item.Stage, capabilityLabels[item.Category], strings.ToUpper(item.Source), strings.ToUpper(item.Target))
 	}
 	if oCount == 0 {
-		b.WriteString("- 暂无匹配的附加商机记录。\n")
+		b.WriteString("- 暂无匹配的正式附加商机记录。\n")
 	}
 
 	if len(desk.Tasks) > 0 {

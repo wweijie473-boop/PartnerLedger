@@ -553,8 +553,8 @@ function openOpportunity(id = '', projectId = '') {
     <LiveProjects v-else-if="view === 'projects'" :key="navigationRevision" :request="authenticated" :role="entry" :member-role="memberRole"
       :organization-id="organization.id" :user-id="user.id" :show-payments="!isDealer || memberRole === 'OWNER'" @capture-opportunity="id => openOpportunity('',id)"
       @open-opportunity="id => openOpportunity(id)" @prepare-inquiry="id => navigate('requirement', { project: id })" />
-    <LiveVisits v-else-if="view === 'visits' && isDealer" :request="authenticated" :scope="organization.id + ':' + user.id" @project="openProject" @opportunity="id => openOpportunity(id)" />
-    <LiveOpportunities v-else-if="view === 'opportunities' && isDealer" :key="navigationRevision" :request="authenticated" :scope="organization.id + ':' + user.id" :project-id="captureProject" :capture="!!captureProject" @project="openProject" />
+    <LiveVisits v-else-if="view === 'visits' && isDealer" :request="authenticated" :scope="organization.id + ':' + user.id" @project="openProject" @opportunity="id => openOpportunity(id)" @navigate="navigate" />
+    <LiveOpportunities v-else-if="view === 'opportunities' && isDealer" :key="navigationRevision" :request="authenticated" :scope="organization.id + ':' + user.id" :project-id="captureProject" :capture="!!captureProject" @project="openProject" @navigate="navigate" />
     <ManufacturerStorefront v-else-if="view === 'storefront' && isManufacturer" :request="authenticated" @navigate="navigate" />
     <ProductCatalog v-else-if="view === 'catalog' && entry !== 'customer'" :request="authenticated" :is-manufacturer="isManufacturer" />
     <AiWorkspace v-else-if="view === 'requirement' && isDealer && memberRole !== 'ENGINEER'" :key="navigationRevision + ':' + memberRole" :member-role="memberRole" :request="authenticated"

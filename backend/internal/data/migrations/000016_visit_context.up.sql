@@ -1,0 +1,4 @@
+ALTER TABLE pl_channel_visits
+    ADD COLUMN visited_at VARCHAR(32) NOT NULL DEFAULT '',
+    ADD COLUMN customer_key VARCHAR(40) NOT NULL DEFAULT '',
+    ADD COLUMN customer_name VARCHAR(120) NOT NULL DEFAULT '';

@@ -81,21 +81,23 @@ func sitePagesForActor(actor data.User) []sitePageGuide {
 				},
 			},
 			{
-				Key: "opportunities", Path: "/login/dealer?view=opportunities", View: "opportunities", Title: "商机拾遗与伙伴人脉",
-				Summary:  "沉淀主单外的跨系统对接（ERP→MES/WMS/OA）商机，维护团队伙伴人脉与引荐跟进。",
-				Keywords: []string{"商机", "拾遗", "伙伴", "人脉", "引荐", "mes", "对接"}, NoEngineer: true,
+				Key: "opportunities", Path: "/login/dealer?view=opportunities", View: "opportunities", Title: "商机拾遗与团队伙伴资源",
+				Summary:  "先在「团队伙伴资源」录入您手头能开发/对接的合作公司和同事能力，系统自动分析「记拜访」中的客户需求并精准匹配伙伴，也可直接问 AI。",
+				Keywords: []string{"商机", "拾遗", "伙伴", "人脉", "引荐", "mes", "对接", "接口"}, NoEngineer: true,
 				GuideSteps: []string{
-					"查看团队商机台账和能力缺口汇总，登记外部合作实施/接口伙伴及内部引荐人。",
-					"打开任意商机即可匹配可引荐伙伴、核对技术边界并登记引荐与成单结果。",
+					"点右上角「录入团队伙伴」先把手头能干活的合作公司和他们擅长的能力（如 ID 接口、MES 对接）录进来。",
+					"在「拜访分析与匹配」页签输入关键词（如 ID接口）即可秒查哪家公司能做、哪位客户在拜访时提过。",
+					"也可以直接打开右下角 AI 副驾问「我有客户需要 ID 接口，谁能做、哪些客户提过？」，AI 会立刻从伙伴库和拜访记录里调出来。",
 				},
 			},
 			{
-				Key: "visits", Path: "/login/dealer?view=visits", View: "visits", Title: "拜访记录与草稿",
-				Summary:  "快速记录个人拜访草稿，系统自动预匹配伙伴并生成待澄清问题，一键转为正式商机。",
-				Keywords: []string{"拜访", "草稿", "外勤", "走访"}, NoEngineer: true,
+				Key: "visits", Path: "/login/dealer?view=visits", View: "visits", Title: "记拜访",
+				Summary:  "去拜访客户时，选好具体拜访日期时间、可选关联客户或项目，随手记下客户当场提到的额外需求（咱们没有的商品或接口），一键保存自动进入商机拾遗分析。",
+				Keywords: []string{"拜访", "草稿", "外勤", "走访", "记拜访"}, NoEngineer: true,
 				GuideSteps: []string{
-					"新建或编辑拜访草稿，记录客户现场提到的主项目进度与额外接口需求。",
-					"确认后一键沉淀为团队共享商机，不影响主订单推进。",
+					"选择拜访日期与时间，并可自由选择「关联客户」或「关联项目」（两项均可独立选填）。",
+					"大白话记下客户现场提到的额外需求（例如需要开发 ID 接口），点「保存拜访记录」即可。",
+					"保存后会自动与「团队伙伴资源」做能力匹配，点右上角「前往商机拾遗分析」即可查看匹配结果。",
 				},
 			},
 			{

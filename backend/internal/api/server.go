@@ -84,6 +84,7 @@ func NewWithMedia(db *gorm.DB, sqlDB *sql.DB, cache *redis.Client, parser Requir
 	secured.POST("/ai/transcribe", s.transcribeAudio)
 	secured.POST("/ai/match-products", s.matchProducts)
 	secured.GET("/ai/insights/dormant-opportunities", s.dealerDormantOpportunities)
+	secured.GET("/ai/insights/visit-opportunity-matches", s.dealerVisitOpportunityMatches)
 	secured.GET("/ai/insights/quote-advisor/:projectId", s.dealerQuoteAdvisor)
 	secured.GET("/ai/insights/vendor-knowledge-health", s.requireManufacturer, s.vendorKnowledgeHealth)
 	secured.POST("/ai/translate-role-doc", s.translateRoleDocument)
