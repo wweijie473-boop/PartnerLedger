@@ -1,6 +1,6 @@
 <script setup>
 import { computed, markRaw, nextTick, onMounted, ref, shallowRef } from 'vue'
-import { Blocks, BriefcaseBusiness, ReceiptText, Download, FileSpreadsheet, LockKeyhole, PanelLeftClose, PanelLeftOpen, Plus, Printer, Settings2, Stamp, Table2, Upload, Users } from 'lucide-vue-next'
+import { Blocks, BriefcaseBusiness, ReceiptText, Download, FileSpreadsheet, LockKeyhole, PanelLeftClose, PanelLeftOpen, Plus, Printer, Settings2, Sparkles, Stamp, Table2, Upload, Users } from 'lucide-vue-next'
 import { accountDisplayName } from '../displayNames.js'
 import { requestApi } from '../api.js'
 import { newRequestId } from '../requestId.js'
@@ -11,7 +11,9 @@ import { columnName, MAX_COLS, MAX_ROWS } from './cells.js'
 import DataGrid from './DataGrid.vue'
 import BusinessTableWorkspace from './BusinessTableWorkspace.vue'
 import SealSettingsDialog from './SealSettingsDialog.vue'
+import TableAiCopilot from './TableAiCopilot.vue'
 import { downloadBlob, printDocument, reports, todayBeijingDate, visibleReports } from './businessTables.js'
+import { cleanCSVRecords } from './tableAiTools.js'
 import { createTableRepository } from './httpSource.js'
 import { checkCSVCells, CSV_MAX_BYTES, prepareCSV, readCSV } from './csv.js'
 import './studio.css'
@@ -20,7 +22,7 @@ const user = ref(null), sheets = shallowRef([]), nextCursor = ref(null)
 const selected = shallowRef(null), source = shallowRef(null), grid = ref(null)
 const username = ref(''), password = ref(''), busy = ref(false), initializing = ref(true)
 const error = ref(''), dialogError = ref(''), dialog = ref(null), editing = ref(null)
-const sealDialog = ref(null), sheetPrintContent = ref(null)
+const sealDialog = ref(null), sheetPrintContent = ref(null), aiCopilot = ref(null)
 const sealSettings = shallowRef({ has_seal: false, can_stamp: false, seal_preview: '' })
 const submitBusy = ref(false)
 const readingCSV = ref(false)
@@ -210,12 +212,32 @@ function addColumn() {
 function closeDialog() { if (!submitBusy.value) dialog.value.close() }
 function prepareImport(form) {
   dialogError.value = ''
+  form.cleanSummary = ''
   try { Object.assign(form, prepareCSV(form.matrix, form.hasHeader)) }
   catch (failure) {
     form.records = []
     form.columns = []
     dialogError.value = failure.message
   }
+}
+function runCsvSmartClean(form) {
+  if (!form?.records?.length) return
+  const { records, stats } = cleanCSVRecords(form.columns, form.records)
+  form.records = records
+  const parts = []
+  if (stats.removedDuplicates) parts.push(`去重 ${stats.removedDuplicates} 行`)
+  if (stats.removedBlankRows) parts.push(`去空行 ${stats.removedBlankRows} 行`)
+  if (stats.normalizedDates) parts.push(`规范日期 ${stats.normalizedDates} 格`)
+  if (stats.trimmedCells) parts.push(`清理多余空白 ${stats.trimmedCells} 格`)
+  if (stats.missingKeyRows) parts.push(`提醒：${stats.missingKeyRows} 行首列为空`)
+  form.cleanSummary = parts.length ? `AI 体检清洗完成：${parts.join('，')}。` : 'AI 体检通过：数据格式规范，无重复或异常空白。'
+}
+function openAiCopilot(initialTab = 'summary') {
+  aiCopilot.value?.open(initialTab)
+}
+function onCopilotCreated(created) {
+  if (!sheets.value.some(item => item.id === created.id)) sheets.value = [created, ...sheets.value]
+  openSheet(created)
 }
 async function chooseCSV(event) {
   const file = event.target.files[0]
@@ -411,6 +433,7 @@ onMounted(async () => {
         <div class="studio-list-actions">
           <button type="button" class="studio-primary" :disabled="busy" @click="openDialog('create')"><Plus aria-hidden="true" />新建表格</button>
           <button type="button" class="studio-quiet" :disabled="busy" @click="openDialog('import')"><Upload aria-hidden="true" />导入 CSV</button>
+          <button v-if="isReseller" type="button" class="studio-quiet" :disabled="busy" @click="openAiCopilot('summary')"><Sparkles aria-hidden="true" />AI 表格助手</button>
         </div>
         <nav v-if="sheets.length || businessSources.length" class="studio-groups" aria-label="业务表格、我的表格和共享表格">
           <div v-if="businessSources.length" class="studio-group">
@@ -547,7 +570,11 @@ onMounted(async () => {
           <p>支持 UTF-8 CSV，最大 850 KiB。默认按文本导入，保留编号中的前导零。</p>
           <label v-if="editing.matrix"><span><input v-model="editing.hasHeader" type="checkbox" @change="prepareImport(editing)" /> 首行为表头</span></label>
           <template v-if="editing.records.length">
-            <p>共 {{ editing.records.length }} 行，以下预览前 5 行。</p>
+            <div class="csv-clean-bar">
+              <p>共 {{ editing.records.length }} 行，以下预览前 5 行。</p>
+              <button type="button" class="studio-quiet" :disabled="submitBusy" @click="runCsvSmartClean(editing)"><Sparkles aria-hidden="true" />AI 智能体检与清洗</button>
+            </div>
+            <p v-if="editing.cleanSummary" role="status" class="csv-clean-summary">{{ editing.cleanSummary }}</p>
             <div class="studio-fields csv-preview" tabindex="0" aria-label="CSV 数据预览">
               <table><thead><tr><th v-for="(column, index) in editing.columns" :key="index" scope="col">{{ column.label }}</th></tr></thead>
                 <tbody><tr v-for="(row, index) in editing.records.slice(0, 5)" :key="index">
@@ -580,6 +607,8 @@ onMounted(async () => {
     </dialog>
     <SealSettingsDialog v-if="isResellerOwner && !businessSource" ref="sealDialog" :request="authorized"
       :organization-name="user.organization.name" @updated="sealSettings = $event" />
+    <TableAiCopilot v-if="isReseller" ref="aiCopilot" :user="user" :request="authorized" :repository="repository"
+      @created="onCopilotCreated" />
   </div>
 </template>
 
@@ -603,4 +632,7 @@ onMounted(async () => {
 .print-signature-org { font-weight:600; color:var(--ui-ink); }
 .print-signature-date { font-size:12px; color:var(--ui-ink-muted); }
 .print-seal-overlay { position:absolute; right:16px; top:50%; transform:translateY(-50%); width:108px; height:108px; object-fit:contain; mix-blend-mode:multiply; pointer-events:none; }
+.csv-clean-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.csv-clean-bar p { margin:0; }
+.csv-clean-summary { margin:0; font-size:12px; color:var(--ui-brand, #0f62fe); }
 </style>

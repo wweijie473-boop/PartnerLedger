@@ -78,6 +78,19 @@ const localBadges = ref({ total: 0, pages: {}, items: [] })
 const effectiveBadges = computed(() => props.badges ?? localBadges.value)
 const morningBriefing = computed(() => buildMorningBriefing('dealer', effectiveBadges.value, projects.value))
 
+const dormantLoading = ref(false), dormantError = ref('')
+const dormantReport = ref(null)
+async function scanDormantRadar() {
+  if (dormantLoading.value) return
+  dormantLoading.value = true
+  dormantError.value = ''
+  try {
+    dormantReport.value = await props.request('/api/ai/insights/dormant-opportunities')
+  } catch (cause) {
+    dormantError.value = cause.message
+  } finally { dormantLoading.value = false }
+}
+
 function submitComposer() {
   if (extracting.value || working.value || loadingProjects.value || pendingWrite.value) return
   if (approval.value) { reopenApproval(); return }
@@ -408,6 +421,34 @@ function onEnter(event) {
             </div>
           </section>
 
+          <section v-if="dormantReport || dormantError" class="ai-morning-briefing" aria-label="AI 沉睡商机雷达结果">
+            <div class="ai-briefing-head">
+              <span class="ai-briefing-badge">
+                <UiIcon name="zap" :size="13" />
+                <span>沉睡商机主动扫描</span>
+              </span>
+              <small>{{ dormantReport?.summary || dormantError }}</small>
+            </div>
+            <div v-if="dormantReport?.items?.length" class="ai-briefing-list">
+              <button
+                v-for="clue in dormantReport.items.slice(0, 5)"
+                :key="clue.id"
+                type="button"
+                class="ai-briefing-item"
+                :disabled="loadingProjects || !!working || !!pendingWrite"
+                @click="dispatch(clue.draft_prompt)"
+              >
+                <span class="ai-briefing-desc">
+                  <strong>[{{ clue.signal_label }}] {{ clue.customer }}</strong> · {{ clue.recommended_action }}
+                </span>
+                <span class="ai-briefing-cta">
+                  <span>AI 推进</span>
+                  <UiIcon name="forward" :size="13" />
+                </span>
+              </button>
+            </div>
+          </section>
+
           <div class="ai-starter-chips">
             <button
               v-if="selectedProject && selectedProject.actions?.includes('submitInquiry')"
@@ -429,6 +470,19 @@ function onEnter(event) {
               <UiIcon name="ai" :size="14" />
               <span>分析客户与续费机会</span>
             </button>
+            <button
+              type="button"
+              class="ai-starter-chip"
+              :disabled="dormantLoading || loadingProjects || !!working || !!pendingWrite"
+              @click="scanDormantRadar"
+            >
+              <UiIcon name="zap" :size="14" />
+              <span>{{ dormantLoading ? '正在扫描台账…' : '扫描沉睡商机' }}</span>
+            </button>
+            <a href="/tables" class="ai-starter-chip">
+              <UiIcon name="catalog" :size="14" />
+              <span>AI 选型表与盖章工作台</span>
+            </a>
             <button
               v-for="skill in skillShortcuts.slice(1, 5)"
               :key="skill.id"

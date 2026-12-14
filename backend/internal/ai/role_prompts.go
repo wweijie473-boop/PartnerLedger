@@ -161,6 +161,14 @@ func VendorWorkspaceTools() []ToolDefinition {
 				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 			},
 		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "vendor_knowledge_health",
+				Description: "体检本厂商全部产品的知识库完整度（模块、部署方式、授权范围、资料出处），并反向统计近期代理商询价中被频繁提及但本厂知识库尚未覆盖的高频能力缺口。",
+				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
 	}
 }
 

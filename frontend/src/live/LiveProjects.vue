@@ -13,6 +13,7 @@ import ProjectPriority from '../channel/ProjectPriority.vue'
 import CarbonProjectList from './CarbonProjectList.vue'
 import ProjectRelatedOpportunities from './ProjectRelatedOpportunities.vue'
 import ProjectPayments from './ProjectPayments.vue'
+import ProjectAiAssistDialog from './ProjectAiAssistDialog.vue'
 import { readRetailCatalog, retailApi } from './retailRequest.js'
 import ChannelAction from '../channel/ChannelAction.vue'
 import { actionLabels, projectScopeLabels } from '../channel/domain.js'
@@ -23,8 +24,10 @@ import { vPageFade } from '../ui/pageFade.js'
 import '../channel/workspace.css'
 import './carbon-projects.css'
 
-const props = defineProps({ request: Function, role: String, organizationId: String, userId: String, overview: Boolean, overviewHeading: Object, showPayments: Boolean })
+const props = defineProps({ request: Function, role: String, memberRole: { type: String, default: 'OWNER' }, organizationId: String, userId: String, overview: Boolean, overviewHeading: Object, showPayments: Boolean })
 const emit = defineEmits(['capture-opportunity', 'open-opportunity', 'open-project', 'open-list', 'prepare-inquiry'])
+const aiAssistOpen = ref(false), aiAssistTab = ref('translate')
+function openAiAssist(tab = 'translate') { aiAssistTab.value = tab; aiAssistOpen.value = true }
 const repo = createHttpProjectRepository(props.request)
 const journal = createProjectWriteJournal(repo, props.organizationId, props.userId)
 const pending = computed(() => journal.state.job)
@@ -375,6 +378,10 @@ onUnmounted(() => {
         <template #toolbar>
           <UiButton v-if="role === 'dealer' && detail.actions.includes('submitInquiry')" variant="text" icon="ai" :disabled="busy"
             @click="$emit('prepare-inquiry', detail.id)">用 AI 整理需求</UiButton>
+          <UiButton v-if="role === 'dealer'" variant="text" icon="ai" :disabled="busy"
+            @click="openAiAssist('translate')">AI 脱敏转译</UiButton>
+          <UiButton v-if="role === 'dealer' && memberRole === 'OWNER'" variant="text" icon="ai" :disabled="busy"
+            @click="openAiAssist('advisor')">AI 毛利参谋</UiButton>
           <UiButton variant="text" :disabled="busy" @click="refreshProgress">刷新协作进度</UiButton>
           <UiButton v-if="role === 'dealer'" variant="text" @click="$emit('capture-opportunity', detail.id)">记录附加商机</UiButton>
         </template>
@@ -431,6 +438,8 @@ onUnmounted(() => {
       <UiState v-else-if="dialog === 'submitInquiry' && !products.length" title="暂无可询价的已发布产品" description="请联系软件厂商发布产品后再发起询价。" />
       <ChannelAction v-else-if="dialog && actionProject" :key="dialog + actionProject.revision" :action="dialog" :project="actionProject" :role="role" :products="products" :inquiry-draft="inquiryDraft" :busy="busy" :error="formError" @submit="submit" @cancel="closeDialog" />
     </ElDialog>
+    <ProjectAiAssistDialog v-if="role === 'dealer' && detail" v-model="aiAssistOpen" :initial-tab="aiAssistTab"
+      :project="detail" :member-role="memberRole" :request="request" />
   </section>
 </template>
 

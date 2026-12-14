@@ -38,6 +38,9 @@ func (s server) executeVendorReadTool(ctx context.Context, actor data.User, name
 	case "vendor_query_finance_and_tickets":
 		text, err := s.toolVendorFinanceAndTickets(ctx, actor)
 		return text, "vendor-tickets", "正在查询渠道财务申请与售后工单", err
+	case "vendor_knowledge_health":
+		text, err := s.toolVendorKnowledgeHealth(ctx, actor)
+		return text, "catalog", "正在体检产品知识库完整度与渠道询价缺口", err
 	default:
 		return "未知查询工具：" + name, "", "", nil
 	}

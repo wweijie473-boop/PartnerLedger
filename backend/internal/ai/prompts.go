@@ -171,5 +171,27 @@ func WorkspaceTools() []ToolDefinition {
 				},
 			},
 		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "scan_dormant_opportunities",
+				Description: "主动扫描本代理商的历史项目需求、客户备注、续费回访记录与售后工单，挖掘尚未登记的跨系统对接商机、增购扩容线索与30天内无跟进续费风险，并自动匹配团队内部可引荐伙伴。",
+				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunction{
+				Name:        "analyze_quote_margin",
+				Description: "（仅限代理商负责人）基于指定项目的厂商渠道底价与本组织历史成交毛利率分布，测算稳健/均衡/全包三档对客报价、对应毛利额、谈判话术与毛利风险预警。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"project_id": map[string]any{"type": "string", "description": "需要测算对客报价毛利的项目编号"},
+					},
+					"required": []string{"project_id"},
+				},
+			},
+		},
 	}
 }

@@ -146,6 +146,19 @@ const localBadges = ref({ total: 0, pages: {}, items: [] })
 const effectiveBadges = computed(() => props.badges ?? localBadges.value)
 const morningBriefing = computed(() => buildMorningBriefing(props.role, effectiveBadges.value))
 
+const healthLoading = ref(false), healthError = ref('')
+const knowledgeHealth = ref(null)
+async function runKnowledgeHealthAudit() {
+  if (!isVendor.value || healthLoading.value) return
+  healthLoading.value = true
+  healthError.value = ''
+  try {
+    knowledgeHealth.value = await props.request('/api/ai/insights/vendor-knowledge-health')
+  } catch (cause) {
+    healthError.value = cause.message
+  } finally { healthLoading.value = false }
+}
+
 onMounted(async () => {
   document.addEventListener('pointerdown', handleOutsidePointer)
   document.addEventListener('keydown', handleGlobalKeydown)
@@ -942,6 +955,40 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
             </div>
           </section>
 
+          <section v-if="isVendor && (knowledgeHealth || healthError)" class="ai-morning-briefing" aria-label="厂商知识库缺口体检">
+            <div class="ai-briefing-head">
+              <span class="ai-briefing-badge">
+                <UiIcon name="catalog" :size="13" />
+                <span>产品知识库体检 · 均分 {{ knowledgeHealth?.overall_score ?? '—' }}/100</span>
+              </span>
+              <small>{{ knowledgeHealth?.summary || healthError }}</small>
+            </div>
+            <div v-if="knowledgeHealth?.top_gaps?.length || knowledgeHealth?.products?.some(p => p.missing_fields?.length)" class="ai-briefing-list">
+              <button
+                v-for="gap in (knowledgeHealth.top_gaps || []).slice(0, 3)"
+                :key="'gap-' + gap.topic"
+                type="button"
+                class="ai-briefing-item"
+                :disabled="!!working"
+                @click="dispatch(gap.draft_prompt)"
+              >
+                <span class="ai-briefing-desc"><strong>[高频询价缺口 · {{ gap.topic }}]</strong> {{ gap.suggestion }}</span>
+                <span class="ai-briefing-cta"><span>AI 补全</span><UiIcon name="forward" :size="13" /></span>
+              </button>
+              <button
+                v-for="prod in (knowledgeHealth.products || []).filter(p => p.missing_fields?.length).slice(0, 3)"
+                :key="'prod-' + prod.product_id"
+                type="button"
+                class="ai-briefing-item"
+                :disabled="!!working"
+                @click="dispatch(prod.draft_prompt)"
+              >
+                <span class="ai-briefing-desc"><strong>{{ prod.name }}（{{ prod.score }}/100）</strong> 缺少：{{ prod.missing_fields.join('、') }}</span>
+                <span class="ai-briefing-cta"><span>补录知识库</span><UiIcon name="forward" :size="13" /></span>
+              </button>
+            </div>
+          </section>
+
           <div class="ai-starter-chips">
             <button
               type="button"
@@ -951,6 +998,16 @@ const deploymentOptions = { cloud: '云部署', saas: 'SaaS', private: '私有�
             >
               <UiIcon name="ai" :size="14" />
               <span>{{ isVendor ? '盘点全渠道待办事项' : '盘点我的项目与待确认事项' }}</span>
+            </button>
+            <button
+              v-if="isVendor"
+              type="button"
+              class="ai-starter-chip"
+              :disabled="healthLoading || !!working"
+              @click="runKnowledgeHealthAudit"
+            >
+              <UiIcon name="catalog" :size="14" />
+              <span>{{ healthLoading ? '正在体检知识库…' : '知识库缺口体检' }}</span>
             </button>
             <button
               v-for="skill in shortcuts.slice(0, 3)"

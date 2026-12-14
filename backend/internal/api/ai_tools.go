@@ -24,7 +24,7 @@ var capabilityLabels = map[string]string{
 }
 
 func (s server) executeDealerReadTool(ctx context.Context, actor data.User, name string, args json.RawMessage) (string, string, string, error) {
-	if !dealerAIAllowed(actor) || (name == "get_business_overview" && !canAccessResellerFinance(actor)) {
+	if !dealerAIAllowed(actor) || ((name == "get_business_overview" || name == "analyze_quote_margin") && !canAccessResellerFinance(actor)) {
 		return "当前成员无权查看该业务数据。", "", "", nil
 	}
 	switch name {
@@ -76,6 +76,16 @@ func (s server) executeDealerReadTool(ctx context.Context, actor data.User, name
 		_ = json.Unmarshal(args, &p)
 		text, err := s.toolQueryProductCatalog(ctx, actor, strings.TrimSpace(p.Keyword))
 		return text, "catalog", "正在查询已发布软件目录与产品知识库", err
+	case "scan_dormant_opportunities":
+		text, err := s.toolScanDormantOpportunities(ctx, actor)
+		return text, "opportunities", "正在扫描历史台账中的沉睡商机与续费预警", err
+	case "analyze_quote_margin":
+		var p struct {
+			ProjectID string `json:"project_id"`
+		}
+		_ = json.Unmarshal(args, &p)
+		text, err := s.toolAnalyzeQuoteMargin(ctx, actor, p.ProjectID)
+		return text, "projects", "正在测算渠道底价毛利区间与三档报价策略", err
 	default:
 		return "未知查询工具：" + name, "", "", nil
 	}

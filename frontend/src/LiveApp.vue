@@ -527,7 +527,7 @@ function openOpportunity(id = '', projectId = '') {
       </LiveProjects>
       <WorkspaceShortcuts :pages="shortcuts" @navigate="navigate" />
     </template>
-    <LiveProjects v-else-if="view === 'projects'" :key="navigationRevision" :request="authenticated" :role="entry"
+    <LiveProjects v-else-if="view === 'projects'" :key="navigationRevision" :request="authenticated" :role="entry" :member-role="memberRole"
       :organization-id="organization.id" :user-id="user.id" :show-payments="!isDealer || memberRole === 'OWNER'" @capture-opportunity="id => openOpportunity('',id)"
       @open-opportunity="id => openOpportunity(id)" @prepare-inquiry="id => navigate('requirement', { project: id })" />
     <LiveVisits v-else-if="view === 'visits' && isDealer" :request="authenticated" :scope="organization.id + ':' + user.id" @project="openProject" @opportunity="id => openOpportunity(id)" />
