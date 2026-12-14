@@ -426,6 +426,7 @@ func (s server) listRetailOrders(c *gin.Context) {
 type retailOrderInput struct {
 	ProductID         uint64 `json:"product_id,string"`
 	CustomerID        uint64 `json:"customer_id,string,omitempty"`
+	ResellerID        uint64 `json:"reseller_id,string,omitempty"`
 	Code              string `json:"code,omitempty"`
 	Quantity          uint32 `json:"quantity"`
 	ExpectedUnitCents uint64 `json:"expected_unit_cents"`
@@ -464,8 +465,8 @@ func (s server) createRetailOrder(c *gin.Context) {
 		return
 	}
 	if input.ProductID == 0 || input.Quantity < 1 || input.Quantity > 10000 || !retailRequest.MatchString(input.RequestID) ||
-		(assisted && (input.CustomerID == 0 || input.Code != "")) ||
-		(direct && (input.Code != "" && !retailCode.MatchString(input.Code) || input.CustomerID != 0)) {
+		(assisted && (input.CustomerID == 0 || input.Code != "" || input.ResellerID != 0)) ||
+		(direct && ((input.Code != "" && !retailCode.MatchString(input.Code)) || input.CustomerID != 0 || (input.Code != "" && input.ResellerID != 0))) {
 		respond(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}
@@ -524,6 +525,16 @@ func (s server) createRetailOrder(c *gin.Context) {
 				return err
 			}
 			row.ResellerID, row.CustomerID, row.Source, row.Status = &promo.ResellerID, actor.OrganizationID, "promotion", "payment"
+		} else if input.ResellerID != 0 {
+			var count int64
+			if err := tx.Table("pl_channel_links").Where("reseller_id = ? AND customer_id = ?", input.ResellerID, actor.OrganizationID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return gorm.ErrRecordNotFound
+			}
+			resellerID := input.ResellerID
+			row.ResellerID, row.CustomerID, row.Source, row.Status = &resellerID, actor.OrganizationID, "promotion", "payment"
 		} else {
 			row.CustomerID, row.Source, row.Status = actor.OrganizationID, "direct", "payment"
 			row.CommissionBPS = 0

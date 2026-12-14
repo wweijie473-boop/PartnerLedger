@@ -589,6 +589,7 @@ func (s server) toolPrepareQuickPurchase(ctx context.Context, actor data.User, a
 	var input struct {
 		ProductKeyword  string `json:"product_keyword"`
 		CustomerKeyword string `json:"customer_keyword"`
+		ResellerKeyword string `json:"reseller_keyword"`
 		Quantity        int    `json:"quantity"`
 	}
 	_ = json.Unmarshal(args, &input)
@@ -654,6 +655,34 @@ func (s server) toolPrepareQuickPurchase(ctx context.Context, actor data.User, a
 	}
 
 	var custID, custName string
+	var resellerID, resellerName string
+	if isCustomer {
+		var boundResellers []struct {
+			ID   uint64
+			Name string
+		}
+		if err := s.db.WithContext(ctx).Table("pl_channel_links AS l").
+			Select("r.id, r.name").
+			Joins("JOIN pl_organizations r ON r.id = l.reseller_id").
+			Where("l.customer_id = ?", actor.OrganizationID).
+			Order("r.id ASC").Limit(20).Scan(&boundResellers).Error; err != nil {
+			return "", "", "", err
+		}
+		if len(boundResellers) > 0 {
+			chosenReseller := boundResellers[0]
+			rkw := strings.ToLower(strings.TrimSpace(input.ResellerKeyword))
+			if rkw != "" {
+				for _, r := range boundResellers {
+					if strings.Contains(strings.ToLower(r.Name), rkw) {
+						chosenReseller = r
+						break
+					}
+				}
+			}
+			resellerID = strconv.FormatUint(chosenReseller.ID, 10)
+			resellerName = chosenReseller.Name
+		}
+	}
 	if isDealer {
 		var linked []struct {
 			ID   uint64
@@ -723,13 +752,19 @@ func (s server) toolPrepareQuickPurchase(ctx context.Context, actor data.User, a
 			"total_yuan":      yuan(totalCents),
 			"customer_id":     custID,
 			"customer_name":   custName,
+			"reseller_id":     resellerID,
+			"reseller_name":   resellerName,
 		})
 	}
 
 	if isCustomer {
-		return fmt.Sprintf("已为你选定直购商品并备好一键下单卡片（请核对后点击下方「确认下单并去付款」完成最后付款）：\n- 软件商品：%s %s（厂商：%s）\n- 单价：¥%s × %d 套 = **应付总额 ¥%s**\n- 点击确认后系统将自动创建正式订单并直接跳转至 [直购订单付款页](/login/customer?view=retail-orders)。",
-			chosen.Name, chosen.Version, chosen.Manufacturer, yuan(chosen.UnitCents), qty, yuan(totalCents)),
-			"retail-orders", "正在核对商品底价并生成一键下单卡", nil
+		resellerLine := ""
+		if resellerName != "" {
+			resellerLine = fmt.Sprintf("\n- 服务代理商：%s（已自动归属专属代理商并按原厂规则登记渠道佣金）", resellerName)
+		}
+		return fmt.Sprintf("已为你选定直购商品并备好一键下单卡片（请核对后点击下方「确认下单并前往付款」完成最后付款）：\n- 软件商品：%s %s（厂商：%s）%s\n- 单价：¥%s × %d 套 = **应付总额 ¥%s**\n- 点击确认后系统将自动创建正式订单并直接跳转至 [直购订单付款页](/login/customer?view=retail-orders)。",
+			chosen.Name, chosen.Version, chosen.Manufacturer, resellerLine, yuan(chosen.UnitCents), qty, yuan(totalCents)),
+			"retail-orders", "正在核对商品底价与专属代理归属并生成一键下单卡", nil
 	}
 	return fmt.Sprintf("已为关联客户「%s」备好代客一键开单卡片（请核对后点击下方「确认一键开单」）：\n- 软件商品：%s %s（厂商：%s）\n- 单价：¥%s × %d 套 = **订单总额 ¥%s**\n- 开单后将同步推送至客户工作台确认并付款。",
 		custName, chosen.Name, chosen.Version, chosen.Manufacturer, yuan(chosen.UnitCents), qty, yuan(totalCents)),

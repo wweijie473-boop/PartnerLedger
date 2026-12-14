@@ -97,6 +97,10 @@ async function confirmQuickPurchase(idx, action) {
             <span>目标客户</span>
             <strong>{{ action.customer_name }}</strong>
           </div>
+          <div v-if="action.reseller_name" class="ai-purchase-row">
+            <span>专属代理商</span>
+            <strong>{{ action.reseller_name }}</strong>
+          </div>
           <div class="ai-purchase-row">
             <span>软件商品</span>
             <strong>{{ action.product_name }} {{ action.product_version }}</strong>

@@ -137,6 +137,8 @@ test('customer floating AI copilot prepares one-click purchase card and jumps to
               annual: true,
               quantity: 2,
               total_yuan: '7960.00',
+              reseller_id: '236',
+              reseller_name: '天津助飞企业咨询管理有限公司',
             },
           },
           { event: 'delta', data: { text: '已为你备好 **T+Cloud 标准版 2026** 一键下单卡，核对数量点击确认即可直接前往付款。' } },
@@ -156,6 +158,7 @@ test('customer floating AI copilot prepares one-click purchase card and jumps to
 
   const purchaseCard = drawer.getByTestId('ai-purchase-card')
   await expect(purchaseCard).toBeVisible()
+  await expect(purchaseCard).toContainText('天津助飞企业咨询管理有限公司')
   await expect(purchaseCard).toContainText('¥7960.00')
 
   await purchaseCard.getByLabel('订购套数').fill('3')
@@ -165,6 +168,7 @@ test('customer floating AI copilot prepares one-click purchase card and jumps to
   await expect(purchaseCard).toContainText('订单 #901 已生成')
 
   expect(createdOrderPayload?.product_id).toBe('31')
+  expect(createdOrderPayload?.reseller_id).toBe('236')
   expect(createdOrderPayload?.quantity).toBe(3)
   expect(createdOrderPayload?.expected_unit_cents).toBe(398000)
   expect(createdOrderPayload?.expected_annual).toBe(true)

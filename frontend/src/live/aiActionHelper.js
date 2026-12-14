@@ -59,6 +59,8 @@ export async function submitQuickPurchaseOrder(request, action, quantity) {
   }
   if (action.mode === 'dealer_assisted' && action.customer_id) {
     body.customer_id = String(action.customer_id)
+  } else if (action.mode === 'customer_direct' && action.reseller_id) {
+    body.reseller_id = String(action.reseller_id)
   }
   return request(retailApi + '/orders', { method: 'POST', body })
 }

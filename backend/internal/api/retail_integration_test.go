@@ -275,6 +275,20 @@ func testRetailWorkflow(t *testing.T, db *gorm.DB, request func(string, string, 
 	if err := db.Model(&data.Product{}).Where("id = ?", product.ID).Update("published", true).Error; err != nil {
 		t.Fatal(err)
 	}
+	// Linked customer AI/workspace quick purchase with reseller_id attributes commission to their bound reseller.
+	const linkedReq = "a1070000-0000-4000-8000-000000000004"
+	request("POST", base+"/orders", customer, fmt.Sprintf(`{"product_id":"%d","reseller_id":"%d","code":%q,"quantity":1,"expected_unit_cents":101,"request_id":%q}`, product.ID, dealerID, promo.Code, linkedReq), 400, nil)
+	request("POST", base+"/orders", customer, fmt.Sprintf(`{"product_id":"%d","reseller_id":"99999999","quantity":1,"expected_unit_cents":101,"request_id":%q}`, product.ID, linkedReq), 404, nil)
+	var linkedOrder struct{ ID string }
+	request("POST", base+"/orders", customer, fmt.Sprintf(`{"product_id":"%d","reseller_id":"%d","quantity":2,"expected_unit_cents":101,"request_id":%q}`, product.ID, dealerID, linkedReq), 200, &linkedOrder)
+	list.Items = nil
+	request("GET", base+"/orders?order_id="+linkedOrder.ID, dealer, "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Source != "promotion" || list.Items[0].Commission == nil || list.Items[0].Commission.RateBPS != 5000 || list.Items[0].Commission.Cents != 101 {
+		t.Fatalf("linked customer reseller_id order missing dealer commission: %+v", list.Items)
+	}
+	if err := db.Exec("DELETE FROM pl_retail_orders WHERE id = ?", linkedOrder.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAnnualExpiryUsesLocalCalendar(t *testing.T) {

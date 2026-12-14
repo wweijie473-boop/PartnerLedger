@@ -263,12 +263,13 @@ func CustomerWorkspaceTools() []ToolDefinition {
 			Type: "function",
 			Function: ToolFunction{
 				Name:        "prepare_quick_purchase",
-				Description: "（一键帮买直达付款）当客户想购买某款在售直购软件时调用：匹配在售商品并锁定价格，在聊天中弹出「确认下单并前往付款」确认卡片，客户确认后自动创建订单并直达付款页。",
+				Description: "（一键帮买直达付款）当客户想购买某款在售直购软件时调用：匹配在售商品、自动关联客户已绑定的专属代理商（确保代理商正常计提佣金）并锁定价格，在聊天中弹出「确认下单并前往付款」确认卡片。",
 				Parameters: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"product_keyword": map[string]any{"type": "string", "description": "客户想买的软件名称或关键词"},
-						"quantity":        map[string]any{"type": "integer", "description": "购买套数，默认 1"},
+						"product_keyword":  map[string]any{"type": "string", "description": "客户想买的软件名称或关键词"},
+						"reseller_keyword": map[string]any{"type": "string", "description": "可选：当客户绑定了多家代理商且指定了服务代理商时传入"},
+						"quantity":         map[string]any{"type": "integer", "description": "购买套数，默认 1"},
 					},
 				},
 			},
